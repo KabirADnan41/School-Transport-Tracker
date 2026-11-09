@@ -1,0 +1,63 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\User;
+use Illuminate\Http\Request;
+use Illuminate\View\View;
+
+class DashboardController extends Controller
+{
+    /**
+     * Quick links shown on each role's landing page: [route name, label, description].
+     */
+    private const LINKS = [
+        User::ROLE_ADMIN => [
+            ['routes.index', 'Routes & Stops', 'Configure routes, stop order and monthly fees'],
+            ['vehicles.index', 'Vehicles', 'Fleet, capacity and fitness certificates'],
+            ['staff.index', 'Staff', 'Drivers, attendants and crew assignments'],
+            ['students.index', 'Students', 'Enrolment and stop allocation'],
+            ['guardians.index', 'Guardians', 'Guardian profiles and contact details'],
+            ['invoices.index', 'Invoices', 'Monthly transport fee billing'],
+            ['dues.index', 'Dues', 'Overdue accounts and suspensions'],
+            ['notices.index', 'Notices', 'Broadcast notices to guardians'],
+        ],
+        User::ROLE_DISPATCHER => [
+            ['trips.index', 'Trips', "Today's trips and live status"],
+            ['alerts.index', 'Alerts', 'Delays and head-count mismatches'],
+            ['incidents.index', 'Incidents', 'Reported incidents and resolutions'],
+            ['route-changes.index', 'Route Changes', 'Review guardian route-change requests'],
+            ['absences.index', 'Absences', 'Planned student absences'],
+            ['notices.index', 'Notices', 'Broadcast notices to guardians'],
+        ],
+        User::ROLE_DRIVER => [
+            ['trips.index', 'My Trips', 'Pre-trip checklist, start trip and share location'],
+            ['incidents.index', 'Incidents', 'Report an incident on the road'],
+            ['notifications.index', 'Notifications', 'Messages from dispatch'],
+        ],
+        User::ROLE_ATTENDANT => [
+            ['trips.index', 'My Trips', 'Stops and arrivals for your shift'],
+            ['boarding.index', 'Boarding', 'Mark students boarded and verify handovers'],
+            ['incidents.index', 'Incidents', 'Report an incident'],
+            ['notifications.index', 'Notifications', 'Messages from dispatch'],
+        ],
+        User::ROLE_GUARDIAN => [
+            ['trips.index', 'Track Bus', "See your child's bus live"],
+            ['absences.index', 'Absences', 'Tell us when your child will not ride'],
+            ['pickups.index', 'Authorised Pickups', 'People allowed to receive your child'],
+            ['route-changes.index', 'Route Change', 'Request a new route or stop'],
+            ['invoices.index', 'Fees', 'Invoices and payments'],
+            ['notices.index', 'Notices', 'Announcements from your provider'],
+        ],
+    ];
+
+    public function __invoke(Request $request): View
+    {
+        $user = $request->user();
+
+        return view('dashboard', [
+            'user' => $user,
+            'links' => self::LINKS[$user->role] ?? [],
+        ]);
+    }
+}
