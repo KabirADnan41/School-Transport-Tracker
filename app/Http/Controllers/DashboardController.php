@@ -18,6 +18,8 @@ class DashboardController extends Controller
             ['staff.index', 'Staff', 'Drivers, attendants and crew assignments'],
             ['students.index', 'Students', 'Enrolment and stop allocation'],
             ['guardians.index', 'Guardians', 'Guardian profiles and contact details'],
+            ['trips.index', 'Trips', 'Daily trip schedule and delays'],
+            ['alerts.index', 'Alerts', 'Delay alerts and their likely causes'],
             ['invoices.index', 'Invoices', 'Monthly transport fee billing'],
             ['dues.index', 'Dues', 'Overdue accounts and suspensions'],
             ['notices.index', 'Notices', 'Broadcast notices to guardians'],

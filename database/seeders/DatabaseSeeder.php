@@ -27,6 +27,11 @@ class DatabaseSeeder extends Seeder
             ['Rafiq Uddin (Driver)', 'driver@example.com', '01700000003', User::ROLE_DRIVER],
             ['Nusrat Jahan (Attendant)', 'attendant@example.com', '01700000004', User::ROLE_ATTENDANT],
             ['Tanvir Ahmed (Guardian)', 'guardian@example.com', '01700000005', User::ROLE_GUARDIAN],
+            // Extra crew and a second family for the transport and billing demo.
+            ['Jamal Mia (Driver)', 'driver2@example.com', '01700000006', User::ROLE_DRIVER],
+            ['Shirin Akter (Attendant)', 'attendant2@example.com', '01700000007', User::ROLE_ATTENDANT],
+            ['Habib Sarkar (Driver)', 'driver3@example.com', '01700000008', User::ROLE_DRIVER],
+            ['Farhana Islam (Guardian)', 'guardian2@example.com', '01700000009', User::ROLE_GUARDIAN],
         ];
 
         foreach ($accounts as [$name, $email, $phone, $role]) {
@@ -42,5 +47,7 @@ class DatabaseSeeder extends Seeder
                 ],
             );
         }
+
+        $this->call(TransportDemoSeeder::class);
     }
 }
