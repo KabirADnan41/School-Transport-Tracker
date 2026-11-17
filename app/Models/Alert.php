@@ -4,10 +4,75 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class Alert extends Model
 {
     use HasFactory;
 
+    public const TYPE_DELAY = 'delay';
+    public const TYPE_LATE_START = 'late_start';
+    public const TYPE_VEHICLE_UNFIT = 'vehicle_unfit';
+
+    public const SEVERITY_MINOR = 'minor';
+    public const SEVERITY_MAJOR = 'major';
+    public const SEVERITY_CRITICAL = 'critical';
+
+    public const STATUS_OPEN = 'open';
+    public const STATUS_ACKNOWLEDGED = 'acknowledged';
+    public const STATUS_RESOLVED = 'resolved';
+
     protected $guarded = [];
+
+    protected function casts(): array
+    {
+        return [
+            'causes' => 'array',
+            'delay_minutes' => 'integer',
+            'acknowledged_at' => 'datetime',
+            'resolved_at' => 'datetime',
+        ];
+    }
+
+    public function provider(): BelongsTo
+    {
+        return $this->belongsTo(Provider::class);
+    }
+
+    public function trip(): BelongsTo
+    {
+        return $this->belongsTo(Trip::class);
+    }
+
+    public function tripStop(): BelongsTo
+    {
+        return $this->belongsTo(TripStop::class);
+    }
+
+    public static function severityFor(int $delayMinutes): string
+    {
+        return match (true) {
+            $delayMinutes >= config('transport.delay.critical_minutes') => self::SEVERITY_CRITICAL,
+            $delayMinutes >= config('transport.delay.major_minutes') => self::SEVERITY_MAJOR,
+            default => self::SEVERITY_MINOR,
+        };
+    }
+
+    public function acknowledge(): void
+    {
+        if ($this->status === self::STATUS_OPEN) {
+            $this->update(['status' => self::STATUS_ACKNOWLEDGED, 'acknowledged_at' => now()]);
+        }
+    }
+
+    public function resolve(): void
+    {
+        if ($this->status !== self::STATUS_RESOLVED) {
+            $this->update([
+                'status' => self::STATUS_RESOLVED,
+                'acknowledged_at' => $this->acknowledged_at ?? now(),
+                'resolved_at' => now(),
+            ]);
+        }
+    }
 }

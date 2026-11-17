@@ -2,12 +2,43 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\TripStop;
+use App\Services\TripService;
+use Carbon\CarbonImmutable;
+use DomainException;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 
 class TripStopController extends Controller
 {
-    public function index()
+    public function __construct(private TripService $trips) {}
+
+    public function markArrived(Request $request, TripStop $tripStop): RedirectResponse
     {
-        //
+        $trip = $tripStop->trip;
+        abort_unless($trip->canBeOperatedBy($request->user()), 403);
+
+        // An optional time lets dispatch record an arrival reported by phone.
+        $data = $request->validate(['arrived_time' => ['nullable', 'date_format:H:i']]);
+        $arrivedAt = isset($data['arrived_time'])
+            ? CarbonImmutable::parse($trip->trip_date->toDateString().' '.$data['arrived_time'])
+            : CarbonImmutable::now();
+
+        try {
+            $alert = $this->trips->recordStopArrival($tripStop, $arrivedAt);
+        } catch (DomainException $e) {
+            return back()->withErrors(['trip' => $e->getMessage()]);
+        }
+
+        $tripStop->refresh()->load('stop');
+        $delay = $tripStop->delay_minutes;
+
+        $message = match (true) {
+            $alert !== null => "Reached {$tripStop->stop->name} {$delay} min late. A {$alert->severity} delay alert was raised and guardians were notified.",
+            $delay !== null && $delay < 0 => "Reached {$tripStop->stop->name} ".abs($delay).' min early.',
+            default => "Reached {$tripStop->stop->name} on time.",
+        };
+
+        return back()->with('status', $message);
     }
 }

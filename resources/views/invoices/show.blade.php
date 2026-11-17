@@ -1,0 +1,124 @@
+@extends('layouts.app')
+
+@php
+    $statusTone = ['unpaid' => 'gray', 'partial' => 'amber', 'paid' => 'green', 'overdue' => 'red'];
+    $money = fn ($value) => 'BDT '.number_format((float) $value, 2);
+    $balance = (float) $invoice->balance();
+    $daysOverdue = $invoice->daysOverdue();
+    $graceDays = config('transport.billing.suspend_after_days');
+@endphp
+
+@section('content')
+<div class="space-y-4">
+    <a href="{{ route('invoices.index', $isAdmin ? ['month' => $invoice->billing_month] : []) }}" class="text-sm text-gray-600 hover:underline">&larr; Invoices</a>
+
+    <div class="rounded-xl bg-white p-6 shadow">
+        <div class="flex flex-wrap items-center gap-2">
+            <h1 class="text-2xl font-bold">{{ $invoice->student->name }}</h1>
+            @include('partials.badge', ['tone' => $statusTone[$invoice->status] ?? 'gray', 'label' => ucfirst($invoice->status)])
+            @if ($invoice->student->isSuspended())
+                @include('partials.badge', ['tone' => 'red', 'label' => 'Service suspended'])
+            @endif
+        </div>
+        <p class="mt-1 text-gray-600">
+            Transport fee for {{ \Carbon\Carbon::createFromFormat('!Y-m', $invoice->billing_month)->format('F Y') }}
+            · {{ $invoice->student->route?->name }}
+        </p>
+
+        <dl class="mt-4 grid grid-cols-2 gap-4 text-sm sm:grid-cols-4">
+            <div><dt class="text-gray-500">Amount</dt><dd class="text-lg font-semibold tabular-nums">{{ $money($invoice->amount) }}</dd></div>
+            <div><dt class="text-gray-500">Paid</dt><dd class="text-lg font-semibold tabular-nums text-green-700">{{ $money($invoice->amountPaid()) }}</dd></div>
+            <div><dt class="text-gray-500">Balance</dt><dd class="text-lg font-semibold tabular-nums {{ $balance > 0 ? 'text-red-700' : '' }}">{{ $money($balance) }}</dd></div>
+            <div>
+                <dt class="text-gray-500">Due</dt>
+                <dd class="text-lg font-semibold">{{ $invoice->due_date->format('j M Y') }}</dd>
+                @if ($daysOverdue > 0)
+                    <dd class="text-xs text-red-700">{{ $daysOverdue }} day(s) overdue</dd>
+                @endif
+            </div>
+        </dl>
+
+        @if ($balance > 0 && $daysOverdue > 0 && ! $invoice->student->isSuspended())
+            <p class="mt-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-800">
+                @if ($daysOverdue >= $graceDays)
+                    This invoice is past the {{ $graceDays }}-day grace period. Service will be suspended at the next daily check.
+                @else
+                    Service will be suspended if this is still unpaid {{ $graceDays - $daysOverdue }} day(s) from now.
+                @endif
+            </p>
+        @endif
+
+        @if ($isAdmin)
+            <p class="mt-4 text-sm text-gray-600">Billed to {{ $invoice->guardian->user?->name }} ({{ $invoice->guardian->user?->phone ?? $invoice->guardian->user?->email }})</p>
+        @endif
+    </div>
+
+    @if ($isAdmin && $balance > 0)
+        <section class="rounded-xl bg-white p-6 shadow">
+            <h2 class="font-semibold">Record a payment</h2>
+            <form method="POST" action="{{ route('payments.store') }}" class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+                @csrf
+                <input type="hidden" name="invoice_id" value="{{ $invoice->id }}">
+                <label class="text-sm">
+                    <span class="font-medium">Amount (BDT)</span>
+                    <input type="number" name="amount" step="0.01" min="0.01" max="{{ $balance }}" value="{{ old('amount', $balance) }}" required
+                           class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2">
+                </label>
+                <label class="text-sm">
+                    <span class="font-medium">Method</span>
+                    <select name="method" required class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2">
+                        @foreach ($methods as $method)
+                            <option value="{{ $method }}" @selected(old('method') === $method)>{{ ucfirst($method) }}</option>
+                        @endforeach
+                    </select>
+                </label>
+                <label class="text-sm">
+                    <span class="font-medium">Transaction ID</span>
+                    <input type="text" name="transaction_id" value="{{ old('transaction_id') }}" placeholder="Optional"
+                           class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2">
+                </label>
+                <label class="text-sm">
+                    <span class="font-medium">Paid on</span>
+                    <input type="datetime-local" name="paid_at" value="{{ old('paid_at', now()->format('Y-m-d\TH:i')) }}"
+                           class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2">
+                </label>
+                <div class="flex items-end">
+                    <button class="w-full rounded-lg bg-amber-500 px-4 py-2 text-sm font-semibold text-gray-900 hover:bg-amber-400">Record payment</button>
+                </div>
+            </form>
+        </section>
+    @endif
+
+    <section class="rounded-xl bg-white shadow">
+        <h2 class="border-b border-gray-100 px-6 py-4 font-semibold">Payments</h2>
+        @if ($invoice->payments->isEmpty())
+            <p class="px-6 py-6 text-sm text-gray-600">No payments yet.</p>
+        @else
+            <div class="overflow-x-auto">
+                <table class="min-w-full divide-y divide-gray-100 text-sm">
+                    <thead class="bg-gray-50 text-left text-xs font-semibold uppercase tracking-wide text-gray-500">
+                        <tr>
+                            <th class="px-4 py-3">Date</th>
+                            <th class="px-4 py-3 text-right">Amount</th>
+                            <th class="px-4 py-3">Method</th>
+                            <th class="px-4 py-3">Transaction ID</th>
+                            @if ($isAdmin)<th class="px-4 py-3">Recorded by</th>@endif
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-gray-100">
+                        @foreach ($invoice->payments as $payment)
+                            <tr>
+                                <td class="px-4 py-3 whitespace-nowrap">{{ $payment->paid_at->format('j M Y, g:i A') }}</td>
+                                <td class="px-4 py-3 text-right tabular-nums">{{ $money($payment->amount) }}</td>
+                                <td class="px-4 py-3">{{ ucfirst($payment->method) }}</td>
+                                <td class="px-4 py-3">{{ $payment->transaction_id ?? '—' }}</td>
+                                @if ($isAdmin)<td class="px-4 py-3">{{ $payment->recorder?->name ?? '—' }}</td>@endif
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+        @endif
+    </section>
+</div>
+@endsection
