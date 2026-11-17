@@ -51,12 +51,20 @@ Route::middleware('auth')->group(function () {
     Route::resource('pickups', AuthorizedPickupController::class);
 
     // R2-R4: Trips, Checklists, Live Tracking & Alerts
-    Route::resource('trips', TripController::class);
-    Route::post('trips/generate', [TripController::class, 'generate'])->name('trips.generate');
+    Route::resource('trips', TripController::class)->only(['index', 'show']);
+    Route::post('trips/{trip}/start', [TripController::class, 'start'])->name('trips.start');
+    Route::post('trips/{trip}/complete', [TripController::class, 'complete'])->name('trips.complete');
     Route::resource('trips.checklist', TripChecklistController::class);
     Route::post('trips/{trip}/location', [LocationController::class, 'store'])->name('trips.location.store');
     Route::post('trip-stops/{tripStop}/arrive', [TripStopController::class, 'markArrived'])->name('trip-stops.arrive');
-    Route::resource('alerts', AlertController::class);
+    Route::resource('alerts', AlertController::class)->only(['index']);
+
+    Route::middleware('role:admin,dispatcher')->group(function () {
+        Route::post('trips/generate', [TripController::class, 'generate'])->name('trips.generate');
+        Route::post('alerts/check-delays', [AlertController::class, 'checkDelays'])->name('alerts.check');
+        Route::post('alerts/{alert}/acknowledge', [AlertController::class, 'acknowledge'])->name('alerts.acknowledge');
+        Route::post('alerts/{alert}/resolve', [AlertController::class, 'resolve'])->name('alerts.resolve');
+    });
 
     // R5: Child Safety, Boarding & Handover
     Route::resource('boarding', BoardingController::class);
@@ -68,9 +76,10 @@ Route::middleware('auth')->group(function () {
     Route::resource('incidents', IncidentController::class);
 
     // R7: Billing & Dues
-    Route::resource('invoices', InvoiceController::class);
-    Route::resource('payments', PaymentController::class);
+    Route::resource('invoices', InvoiceController::class)->only(['index', 'store', 'show']);
+    Route::resource('payments', PaymentController::class)->only(['store']);
     Route::get('dues', [DuesController::class, 'index'])->name('dues.index');
+    Route::post('dues/enforce', [DuesController::class, 'enforce'])->middleware('role:admin')->name('dues.enforce');
 
     // R8: Communication
     Route::resource('route-changes', RouteChangeRequestController::class);

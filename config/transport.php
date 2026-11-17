@@ -1,0 +1,63 @@
+<?php
+
+return [
+
+    /*
+    |--------------------------------------------------------------------------
+    | Trip scheduling
+    |--------------------------------------------------------------------------
+    |
+    | Days of the week on which trips are generated (Carbon: 0 = Sunday ...
+    | 6 = Saturday). The default is Sunday to Thursday.
+    |
+    */
+
+    'operating_days' => array_map('intval', explode(',', env('TRANSPORT_OPERATING_DAYS', '0,1,2,3,4'))),
+
+    'shifts' => ['morning', 'afternoon'],
+
+    // When true, a trip can only start after its pre-trip checklist has passed.
+    'require_checklist' => (bool) env('TRANSPORT_REQUIRE_CHECKLIST', false),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Delay alerts
+    |--------------------------------------------------------------------------
+    |
+    | Minutes late at which an alert is raised, and the thresholds that make
+    | it "major" or "critical".
+    |
+    */
+
+    'delay' => [
+        'alert_minutes' => (int) env('TRANSPORT_DELAY_ALERT_MINUTES', 10),
+        'major_minutes' => 20,
+        'critical_minutes' => 30,
+
+        // Average speed (km/h) below which the bus is considered stuck in traffic.
+        'slow_speed_kmh' => 12,
+
+        // No GPS update for this many minutes counts as a tracking gap.
+        'gps_gap_minutes' => 5,
+
+        // A stop late on this many of the last 10 trips is a recurring problem.
+        'recurring_count' => 3,
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Billing
+    |--------------------------------------------------------------------------
+    */
+
+    'billing' => [
+        // Invoices are due on this day of the billing month.
+        'due_day' => (int) env('BILLING_DUE_DAY', 10),
+
+        // Service is suspended once an invoice is this many days past due.
+        'suspend_after_days' => (int) env('BILLING_SUSPEND_AFTER_DAYS', 15),
+
+        'payment_methods' => ['cash', 'bkash', 'nagad', 'bank', 'card'],
+    ],
+
+];

@@ -2,7 +2,336 @@
 
 namespace App\Services;
 
+use App\Models\Alert;
+use App\Models\StaffAssignment;
+use App\Models\Student;
+use App\Models\Trip;
+use App\Models\TripStop;
+use Carbon\CarbonImmutable;
+use Carbon\CarbonInterface;
+use DomainException;
+use Illuminate\Support\Facades\DB;
+
 class TripService
 {
-    // Business logic for TripService
+    private const SEVERITY_ORDER = [
+        Alert::SEVERITY_MINOR => 1,
+        Alert::SEVERITY_MAJOR => 2,
+        Alert::SEVERITY_CRITICAL => 3,
+    ];
+
+    public function __construct(
+        private DelayCauseAnalyzer $analyzer,
+        private NotificationService $notifier,
+    ) {}
+
+    /**
+     * Create the day's trips from every active staff assignment of the provider.
+     * Safe to run more than once: trips that already exist are skipped.
+     *
+     * @return array{created: list<Trip>, skipped: list<string>}
+     */
+    public function generateDailyTrips(int $providerId, CarbonInterface $tripDate): array
+    {
+        $date = CarbonImmutable::parse($tripDate->toDateString());
+        $result = ['created' => [], 'skipped' => []];
+
+        if (! in_array($date->dayOfWeek, config('transport.operating_days'), true)) {
+            $result['skipped'][] = "{$date->format('l, j M Y')} is not an operating day.";
+
+            return $result;
+        }
+
+        $assignments = StaffAssignment::query()
+            ->active()
+            ->whereHas('route', fn ($q) => $q->where('provider_id', $providerId)->where('is_active', true))
+            ->with(['route.routeStops', 'vehicle', 'driver'])
+            ->orderBy('route_id')
+            ->get();
+
+        foreach ($assignments as $assignment) {
+            $label = "{$assignment->route->name} ({$assignment->shift})";
+
+            $exists = Trip::query()
+                ->where('route_id', $assignment->route_id)
+                ->where('shift', $assignment->shift)
+                ->whereDate('trip_date', $date->toDateString())
+                ->exists();
+
+            if ($exists) {
+                $result['skipped'][] = "{$label}: already scheduled.";
+                continue;
+            }
+
+            if (! $assignment->vehicle->isFitnessValid($date)) {
+                $result['skipped'][] = "{$label}: vehicle {$assignment->vehicle->registration_number} is not fit to run.";
+                $this->raiseVehicleUnfitAlert($providerId, $assignment, $date);
+                continue;
+            }
+
+            if (! $assignment->driver?->is_active) {
+                $result['skipped'][] = "{$label}: the assigned driver is inactive.";
+                continue;
+            }
+
+            if ($assignment->route->routeStops->isEmpty()) {
+                $result['skipped'][] = "{$label}: the route has no stops.";
+                continue;
+            }
+
+            $result['created'][] = DB::transaction(fn () => $this->createTrip($providerId, $assignment, $date));
+        }
+
+        return $result;
+    }
+
+    public function startTrip(Trip $trip, ?CarbonInterface $at = null): void
+    {
+        if (! $trip->canStart()) {
+            throw new DomainException(config('transport.require_checklist') && $trip->status === Trip::STATUS_SCHEDULED
+                ? 'The pre-trip checklist must pass before this trip can start.'
+                : 'Only a scheduled trip can be started.');
+        }
+
+        $trip->update(['status' => Trip::STATUS_IN_PROGRESS, 'started_at' => $at ?? now()]);
+    }
+
+    public function completeTrip(Trip $trip, ?CarbonInterface $at = null): void
+    {
+        if (! $trip->canClose()) {
+            throw new DomainException('Mark every stop as reached before ending the trip.');
+        }
+
+        $trip->update(['status' => Trip::STATUS_COMPLETED, 'ended_at' => $at ?? now()]);
+    }
+
+    /**
+     * Record that the bus reached a stop and raise a delay alert if it was late.
+     */
+    public function recordStopArrival(TripStop $tripStop, ?CarbonInterface $at = null): ?Alert
+    {
+        $trip = $tripStop->trip;
+
+        if ($trip->status !== Trip::STATUS_IN_PROGRESS) {
+            throw new DomainException('Start the trip before marking stops as reached.');
+        }
+
+        if ($tripStop->arrived_at !== null) {
+            throw new DomainException('This stop has already been marked as reached.');
+        }
+
+        $at = CarbonImmutable::instance($at ?? now());
+        $scheduled = $tripStop->scheduledAt();
+
+        $tripStop->update([
+            'arrived_at' => $at,
+            // Positive = late, negative = early.
+            'delay_minutes' => $scheduled ? (int) $scheduled->diffInMinutes($at, false) : null,
+        ]);
+
+        return $this->checkAndRaiseDelayAlert($tripStop, $at);
+    }
+
+    public function checkAndRaiseDelayAlert(TripStop $tripStop, ?CarbonInterface $now = null): ?Alert
+    {
+        if (! $tripStop->isDelayed()) {
+            return null;
+        }
+
+        return $this->raiseDelayAlert($tripStop, $tripStop->delay_minutes, Alert::TYPE_DELAY, $now)['alert'];
+    }
+
+    /**
+     * Find buses that have not reached their next stop on time (or have not
+     * started at all) and raise or escalate an alert. Runs every minute.
+     *
+     * @return int alerts created or escalated
+     */
+    public function detectOverdueStops(?CarbonInterface $now = null): int
+    {
+        $now = CarbonImmutable::instance($now ?? now());
+        $threshold = config('transport.delay.alert_minutes');
+        $count = 0;
+
+        $trips = Trip::query()
+            ->where(function ($q) use ($now) {
+                $q->where('status', Trip::STATUS_IN_PROGRESS)
+                    ->orWhere(fn ($q) => $q->where('status', Trip::STATUS_SCHEDULED)->whereDate('trip_date', $now->toDateString()));
+            })
+            ->with('tripStops')
+            ->get();
+
+        foreach ($trips as $trip) {
+            $next = $trip->tripStops->first(fn (TripStop $s) => $s->arrived_at === null);
+            $next?->setRelation('trip', $trip);
+            $scheduled = $next?->scheduledAt();
+
+            if (! $scheduled || ($late = (int) $scheduled->diffInMinutes($now, false)) < $threshold) {
+                continue;
+            }
+
+            $type = $trip->status === Trip::STATUS_SCHEDULED ? Alert::TYPE_LATE_START : Alert::TYPE_DELAY;
+
+            if ($this->raiseDelayAlert($next, $late, $type, $now)['notified']) {
+                $count++;
+            }
+        }
+
+        return $count;
+    }
+
+    private function createTrip(int $providerId, StaffAssignment $assignment, CarbonImmutable $date): Trip
+    {
+        $trip = Trip::create([
+            'provider_id' => $providerId,
+            'route_id' => $assignment->route_id,
+            'vehicle_id' => $assignment->vehicle_id,
+            'driver_id' => $assignment->driver_id,
+            'attendant_id' => $assignment->attendant_id,
+            'trip_date' => $date,
+            'shift' => $assignment->shift,
+            'status' => Trip::STATUS_SCHEDULED,
+        ]);
+
+        // Morning trips collect children in route order; afternoon trips drop them off in reverse.
+        $stops = $assignment->shift === Trip::SHIFT_AFTERNOON
+            ? $assignment->route->routeStops->reverse()->values()
+            : $assignment->route->routeStops->values();
+
+        foreach ($stops as $index => $routeStop) {
+            $trip->tripStops()->create([
+                'stop_id' => $routeStop->stop_id,
+                'stop_order' => $index + 1,
+                'scheduled_time' => $routeStop->scheduledTimeFor($assignment->shift),
+            ]);
+        }
+
+        return $trip;
+    }
+
+    /**
+     * Create or update the alert for this stop. Notifications go out only when
+     * the alert is new or its severity goes up, so the every-minute check does
+     * not spam anyone.
+     *
+     * @return array{alert: ?Alert, notified: bool}
+     */
+    private function raiseDelayAlert(TripStop $tripStop, int $delay, string $type, ?CarbonInterface $now = null): array
+    {
+        $now = CarbonImmutable::instance($now ?? now());
+        $tripStop->loadMissing(['stop', 'trip.route']);
+        $trip = $tripStop->trip;
+
+        $severity = Alert::severityFor($delay);
+        $attributes = [
+            'type' => $type,
+            'severity' => $severity,
+            'delay_minutes' => $delay,
+            'message' => $this->delayMessage($trip, $tripStop, $delay, $type),
+            'causes' => $this->analyzer->analyze($tripStop, $delay, $now),
+        ];
+
+        $alert = Alert::query()->where('trip_stop_id', $tripStop->id)->first();
+
+        if (! $alert) {
+            $alert = Alert::create($attributes + [
+                'provider_id' => $trip->provider_id,
+                'trip_id' => $trip->id,
+                'trip_stop_id' => $tripStop->id,
+                'status' => Alert::STATUS_OPEN,
+            ]);
+            $this->notifyDelay($alert, $trip, $tripStop);
+
+            return ['alert' => $alert, 'notified' => true];
+        }
+
+        if ($alert->status === Alert::STATUS_RESOLVED) {
+            return ['alert' => $alert, 'notified' => false];
+        }
+
+        $escalated = self::SEVERITY_ORDER[$severity] > self::SEVERITY_ORDER[$alert->severity];
+        $alert->update($attributes);
+
+        if ($escalated) {
+            $this->notifyDelay($alert, $trip, $tripStop);
+        }
+
+        return ['alert' => $alert, 'notified' => $escalated];
+    }
+
+    private function delayMessage(Trip $trip, TripStop $tripStop, int $delay, string $type): string
+    {
+        $route = "{$trip->route->name} ({$trip->shift})";
+        $stop = $tripStop->stop->name;
+        $due = $tripStop->scheduledAt()?->format('g:i A');
+
+        return match (true) {
+            $type === Alert::TYPE_LATE_START => "{$route} has not started. The first pickup at {$stop} was due at {$due} and is now {$delay} min late.",
+            $tripStop->arrived_at !== null => "{$route} reached {$stop} {$delay} min late (due {$due}).",
+            default => "{$route} is running {$delay} min late and has not reached {$stop} yet (due {$due}).",
+        };
+    }
+
+    private function notifyDelay(Alert $alert, Trip $trip, TripStop $tripStop): void
+    {
+        $topCause = $alert->causes[0]['label'] ?? null;
+        $severity = ucfirst($alert->severity);
+
+        $this->notifier->send(
+            $this->notifier->dispatchersOf($trip->provider_id),
+            'delay_alert',
+            "{$severity} delay: {$trip->route->name}",
+            $alert->message.($topCause ? " Most likely cause: {$topCause}." : ''),
+        );
+
+        // Guardians whose children are picked up / dropped at this stop or a later one.
+        $upcomingStopIds = $trip->tripStops()
+            ->where('stop_order', '>=', $tripStop->stop_order)
+            ->pluck('stop_id');
+
+        $students = Student::query()
+            ->where('route_id', $trip->route_id)
+            ->where('status', Student::STATUS_ACTIVE)
+            ->whereIn('stop_id', $upcomingStopIds)
+            ->get();
+
+        $this->notifier->send(
+            $this->notifier->guardianUsersOf($students),
+            'bus_delay',
+            'Your bus is running late',
+            "The {$trip->route->name} bus is about {$alert->delay_minutes} min late."
+                .($topCause ? " Likely reason: {$topCause}." : '')
+                .' We will keep you updated.',
+        );
+    }
+
+    private function raiseVehicleUnfitAlert(int $providerId, StaffAssignment $assignment, CarbonImmutable $date): void
+    {
+        $vehicle = $assignment->vehicle;
+        $reason = $vehicle->status !== 'active'
+            ? "its status is \"{$vehicle->status}\""
+            : 'its fitness certificate expired on '.($vehicle->fitness_expiry_date?->format('j M Y') ?? 'an unknown date');
+
+        $alert = Alert::firstOrCreate(
+            [
+                'provider_id' => $providerId,
+                'type' => Alert::TYPE_VEHICLE_UNFIT,
+                'message' => "No trip was created for {$assignment->route->name} ({$assignment->shift}) on {$date->format('j M Y')}: vehicle {$vehicle->registration_number} cannot run because {$reason}.",
+            ],
+            [
+                'severity' => Alert::SEVERITY_CRITICAL,
+                'status' => Alert::STATUS_OPEN,
+                'causes' => [[
+                    'code' => 'vehicle_unfit',
+                    'label' => 'Vehicle not roadworthy',
+                    'detail' => 'Renew the fitness certificate or assign a replacement vehicle, then generate trips again.',
+                    'confidence' => 'high',
+                ]],
+            ],
+        );
+
+        if ($alert->wasRecentlyCreated) {
+            $this->notifier->send($this->notifier->dispatchersOf($providerId), 'vehicle_unfit', 'Trip not scheduled', $alert->message);
+        }
+    }
 }
