@@ -46,4 +46,16 @@ class Route extends Model
     {
         return $this->hasMany(Trip::class);
     }
+
+    public function stops(): \Illuminate\Database\Eloquent\Relations\BelongsToMany
+    {
+        return $this->belongsToMany(Stop::class, 'route_stops')
+            ->withPivot(['id', 'stop_order', 'morning_scheduled_time', 'afternoon_scheduled_time'])
+            ->orderByPivot('stop_order');
+    }
+
+    public function nextStopOrder(): int
+    {
+        return ((int) $this->routeStops()->max('stop_order')) + 1;
+    }
 }

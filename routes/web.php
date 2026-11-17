@@ -42,9 +42,20 @@ Route::redirect('/', '/dashboard');
 Route::middleware('auth')->group(function () {
     Route::get('dashboard', DashboardController::class)->name('dashboard');
 
-    // R1: Transport Setup
-    Route::resource('routes', RouteController::class);
-    Route::resource('vehicles', VehicleController::class);
+    // F1 & F2: Route, Stop & Fleet Management (Admin, Dispatcher)
+    Route::middleware('role:admin,dispatcher')->group(function () {
+        Route::resource('routes', RouteController::class);
+        Route::post('routes/{route}/stops', [RouteController::class, 'addStop'])->name('routes.stops.add');
+        Route::put('routes/{route}/stops/{routeStop}', [RouteController::class, 'updateStop'])->name('routes.stops.update');
+        Route::delete('routes/{route}/stops/{routeStop}', [RouteController::class, 'removeStop'])->name('routes.stops.remove');
+        Route::post('routes/{route}/stops/{routeStop}/move/{direction}', [RouteController::class, 'moveStop'])->name('routes.stops.move');
+        Route::post('stops', [RouteController::class, 'storeStop'])->name('stops.store');
+        Route::delete('stops/{stop}', [RouteController::class, 'destroyStop'])->name('stops.destroy');
+
+        Route::resource('vehicles', VehicleController::class);
+    });
+
+    // Other Transport Setup
     Route::resource('staff', StaffController::class);
     Route::resource('students', StudentController::class);
     Route::resource('guardians', GuardianController::class);
