@@ -28,8 +28,8 @@
                 <p id="name-error" class="mt-1 text-xs text-red-700">{{ $message }}</p>
             @enderror
         </div>
-        {{-- items-start keeps the inputs level when only one field shows an error line; sm:mt-6 = label height, so the button lines up with them --}}
-        <button type="submit" class="rounded-lg bg-amber-500 px-4 py-2 text-sm font-semibold text-gray-900 hover:bg-amber-400 sm:mt-6">Add holiday</button>
+        {{-- items-start keeps the inputs level when only one field shows an error line; mt-6 (1.5rem) = label line (1.25rem) + input mt-1 (0.25rem), so the button top lines up with the inputs at every width where it shares their row --}}
+        <button type="submit" class="rounded-lg bg-amber-500 px-4 py-2 text-sm font-semibold text-gray-900 hover:bg-amber-400 mt-6">Add holiday</button>
     </form>
 
     @if ($holidays->isEmpty())

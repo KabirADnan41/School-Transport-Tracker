@@ -163,3 +163,11 @@ Harness mistakes (a fetch from a blank page, etc.) were fixed in the script, not
 
 ### Verification after the view fixes
 SQLite full suite unchanged (see the line below this entry's commit). Not verified: a physical phone; browsers other than Brave.
+
+### Review of the view fixes (fresh Sonnet 5.5 xhigh, read-only) and corrections — 2026-11-18
+Verdict: PASS WITH SUGGESTIONS. Findings and what was done:
+- MEDIUM (confirmed by measurement, my earlier fix was incomplete): `sm:mt-6` on the Add-holiday button only applied from 640px, but the button can share a row with the inputs below that. Measured in Brave before the fix: button 24px above the inputs at 390, 412, 540, 600 and 639px. Fixed by using plain `mt-6` (1.5rem = label line 1.25rem + input `mt-1` 0.25rem). Measured after: button top equals the input top at 390, 412, 540, 600, 639, 640, 900 and 1280px; when the button wraps onto its own row (360 and 450px) it simply has extra space above it; no horizontal page overflow at any tested width (scrollWidth = innerWidth).
+- LOW (done): the Blade comment now states the real arithmetic.
+- LOW (done): the earlier entry above says "SQLite full suite unchanged (see the line below this entry's commit)"; that line did not exist. The actual result is recorded here: before this correction the F6 SQLite suite was 81 tests, 80 passed, 1 failed (the stale `ExampleTest`, fixed on `test/example-test-root-redirect`), run on the committed view fixes.
+- Optional, not applied: `border border-transparent` on the button to make it 38px like the inputs (2px bottom mismatch); the same latent `sr-only`-in-non-relative-scroller pattern exists in `invoices/dues.blade.php`, `invoices/index.blade.php` and `trips/show.blade.php`, none touched by F6 — reported to the owner, not fixed here.
+- No test asserts on these classes; layout is covered only by the browser measurements, not by PHPUnit.
