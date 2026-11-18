@@ -1,0 +1,461 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Alert;
+use App\Models\Provider;
+use App\Models\Route;
+use App\Models\RouteStop;
+use App\Models\StaffAssignment;
+use App\Models\Stop;
+use App\Models\Trip;
+use App\Models\TripStop;
+use App\Models\User;
+use App\Models\Vehicle;
+use App\Services\DelayCauseAnalyzer;
+use App\Services\NotificationService;
+use App\Services\TripService;
+use Carbon\CarbonImmutable;
+use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
+
+/**
+ * SRS F6: "Dispatcher clicks 'Generate trips' to create morning and afternoon trips for every
+ * active route for a chosen date; holidays are skipped and duplicate trips are prevented."
+ *
+ * Holiday skipping is NOT covered here: the SRS does not say where holidays come from and the
+ * source is awaiting an owner decision. Synthetic data only; independent of the demo seeder.
+ */
+class TripGenerationTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private const MONDAY = '2026-11-16';
+    private const FRIDAY = '2026-11-20';
+    private const FIT_UNTIL = '2027-12-31';
+    private const EXPIRED = '2026-11-01';
+
+    private Provider $alpha;
+    private Provider $beta;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        config(['transport.operating_days' => [0, 1, 2, 3, 4]]); // Sunday to Thursday
+
+        $this->alpha = $this->provider('Alpha Transport');
+        $this->beta = $this->provider('Beta Transport');
+    }
+
+    // ---- what is generated ---------------------------------------------------------------
+
+    public function test_morning_and_afternoon_trips_are_created_for_the_chosen_date(): void
+    {
+        $route = $this->route($this->alpha, 'North Line');
+        $this->crew($route, 'north');
+
+        $result = $this->generate($this->alpha);
+
+        $this->assertCount(2, $result['created']);
+
+        $morning = Trip::where('route_id', $route->id)->where('shift', 'morning')->sole();
+        $this->assertSame(self::MONDAY, $morning->trip_date->toDateString());
+        $this->assertSame($this->alpha->id, $morning->provider_id);
+        $this->assertSame(Trip::STATUS_SCHEDULED, $morning->status);
+        $this->assertNotNull($morning->vehicle_id);
+        $this->assertNotNull($morning->driver_id);
+    }
+
+    public function test_morning_stops_run_forward_and_afternoon_stops_in_reverse_with_their_own_times(): void
+    {
+        $route = $this->route($this->alpha, 'North Line', stops: 3);
+        $this->crew($route, 'north');
+        $this->generate($this->alpha);
+
+        $morning = Trip::where('route_id', $route->id)->where('shift', 'morning')->sole();
+        $afternoon = Trip::where('route_id', $route->id)->where('shift', 'afternoon')->sole();
+
+        $this->assertSame(
+            ['North Line Stop 1', 'North Line Stop 2', 'North Line Stop 3'],
+            $morning->tripStops()->orderBy('stop_order')->get()->map(fn ($ts) => $ts->stop->name)->all(),
+        );
+        $this->assertSame(
+            ['07:00:00', '08:00:00', '09:00:00'],
+            $morning->tripStops()->orderBy('stop_order')->pluck('scheduled_time')->all(),
+        );
+        $this->assertSame(
+            ['North Line Stop 3', 'North Line Stop 2', 'North Line Stop 1'],
+            $afternoon->tripStops()->orderBy('stop_order')->get()->map(fn ($ts) => $ts->stop->name)->all(),
+        );
+        $this->assertSame(
+            ['14:00:00', '15:00:00', '16:00:00'],
+            $afternoon->tripStops()->orderBy('stop_order')->pluck('scheduled_time')->all(),
+        );
+    }
+
+    // ---- operating days ---------------------------------------------------------------------
+
+    public function test_nothing_is_generated_on_a_non_operating_weekday(): void
+    {
+        $route = $this->route($this->alpha, 'North Line');
+        $this->crew($route, 'north');
+
+        $result = $this->generate($this->alpha, self::FRIDAY);
+
+        $this->assertCount(0, $result['created']);
+        $this->assertSame(0, Trip::count());
+        $this->assertStringContainsString('not an operating day', implode(' ', $result['skipped']));
+    }
+
+    public function test_operating_days_come_from_configuration(): void
+    {
+        config(['transport.operating_days' => [5]]); // Friday only
+        $route = $this->route($this->alpha, 'North Line');
+        $this->crew($route, 'north');
+
+        $this->assertCount(2, $this->generate($this->alpha, self::FRIDAY)['created']);
+        $this->assertCount(0, $this->generate($this->alpha, self::MONDAY)['created']);
+    }
+
+    // ---- duplicates ----------------------------------------------------------------------------
+
+    public function test_running_generation_twice_does_not_duplicate_trips(): void
+    {
+        $route = $this->route($this->alpha, 'North Line');
+        $this->crew($route, 'north');
+
+        $this->generate($this->alpha);
+        $second = $this->generate($this->alpha);
+
+        $this->assertCount(0, $second['created']);
+        $this->assertSame(2, Trip::count());
+        $this->assertSame(6, TripStop::count()); // 2 trips x 3 stops, not doubled
+        $this->assertStringContainsString('already scheduled', implode(' ', $second['skipped']));
+    }
+
+    public function test_the_database_refuses_a_second_trip_for_the_same_route_date_and_shift(): void
+    {
+        $route = $this->route($this->alpha, 'North Line');
+        $this->crew($route, 'north');
+        $this->generate($this->alpha);
+
+        $this->expectException(UniqueConstraintViolationException::class);
+
+        $existing = Trip::where('route_id', $route->id)->where('shift', 'morning')->sole();
+        Trip::create($existing->only(['provider_id', 'route_id', 'vehicle_id', 'driver_id', 'shift', 'status', 'trip_date']));
+    }
+
+    public function test_a_concurrent_duplicate_insert_is_absorbed_instead_of_failing(): void
+    {
+        $route = $this->route($this->alpha, 'North Line');
+        $this->crew($route, 'north');
+
+        // Simulates losing the race: every insert hits the unique key.
+        $racing = new class(app(DelayCauseAnalyzer::class), app(NotificationService::class)) extends TripService
+        {
+            protected function createTrip(int $providerId, StaffAssignment $assignment, CarbonImmutable $date): Trip
+            {
+                throw new UniqueConstraintViolationException('testing', 'insert into "trips"', [], new \Exception('UNIQUE constraint failed'));
+            }
+        };
+
+        $result = $racing->generateDailyTrips($this->alpha->id, CarbonImmutable::parse(self::MONDAY));
+
+        $this->assertCount(0, $result['created']);
+        $this->assertStringContainsString('already scheduled', implode(' ', $result['skipped']));
+    }
+
+    // ---- invalid or unavailable resources ---------------------------------------------------------
+
+    public function test_inactive_routes_get_no_trips_and_are_not_reported(): void
+    {
+        $route = $this->route($this->alpha, 'Closed Line', active: false);
+        $this->crew($route, 'closed');
+
+        $result = $this->generate($this->alpha);
+
+        $this->assertSame(0, Trip::count());
+        $this->assertStringNotContainsString('Closed Line', implode(' ', $result['skipped']));
+    }
+
+    public function test_an_active_route_without_any_assignment_is_reported_for_both_shifts(): void
+    {
+        $this->route($this->alpha, 'Orphan Line');
+
+        $result = $this->generate($this->alpha);
+
+        $this->assertSame(0, Trip::count());
+        $skipped = implode("\n", $result['skipped']);
+        $this->assertStringContainsString('Orphan Line (morning): no active staff assignment', $skipped);
+        $this->assertStringContainsString('Orphan Line (afternoon): no active staff assignment', $skipped);
+    }
+
+    public function test_a_route_staffed_for_one_shift_only_reports_the_other(): void
+    {
+        $route = $this->route($this->alpha, 'Half Line');
+        $this->assign($route, $this->vehicle($this->alpha, 'HALF-1'), $this->driver($this->alpha, 'half@test.example'), 'morning');
+
+        $result = $this->generate($this->alpha);
+
+        $this->assertCount(1, $result['created']);
+        $skipped = implode("\n", $result['skipped']);
+        $this->assertStringContainsString('Half Line (afternoon): no active staff assignment', $skipped);
+        $this->assertStringNotContainsString('Half Line (morning)', $skipped);
+    }
+
+    public function test_an_inactive_assignment_is_ignored_and_reported_as_unstaffed(): void
+    {
+        $route = $this->route($this->alpha, 'Paused Line');
+        $this->assign($route, $this->vehicle($this->alpha, 'PAUSE-1'), $this->driver($this->alpha, 'pause@test.example'), 'morning', active: false);
+
+        $result = $this->generate($this->alpha);
+
+        $this->assertSame(0, Trip::count());
+        $this->assertStringContainsString('Paused Line (morning): no active staff assignment', implode("\n", $result['skipped']));
+    }
+
+    public function test_a_vehicle_with_an_expired_certificate_is_skipped_and_dispatch_is_alerted_once(): void
+    {
+        $route = $this->route($this->alpha, 'Unfit Line');
+        $this->assign($route, $this->vehicle($this->alpha, 'OLD-1', self::EXPIRED), $this->driver($this->alpha, 'unfit@test.example'), 'morning');
+
+        $first = $this->generate($this->alpha);
+        $this->generate($this->alpha);
+
+        $this->assertSame(0, Trip::count());
+        $this->assertStringContainsString('not fit to run', implode(' ', $first['skipped']));
+        $this->assertSame(1, Alert::where('type', Alert::TYPE_VEHICLE_UNFIT)->count());
+    }
+
+    public function test_a_vehicle_in_maintenance_is_skipped(): void
+    {
+        $route = $this->route($this->alpha, 'Workshop Line');
+        $this->assign($route, $this->vehicle($this->alpha, 'FIX-1', self::FIT_UNTIL, 'maintenance'), $this->driver($this->alpha, 'fix@test.example'), 'morning');
+
+        $result = $this->generate($this->alpha);
+
+        $this->assertSame(0, Trip::count());
+        $this->assertStringContainsString('not fit to run', implode(' ', $result['skipped']));
+    }
+
+    public function test_an_inactive_driver_is_skipped(): void
+    {
+        $route = $this->route($this->alpha, 'Driverless Line');
+        $this->assign($route, $this->vehicle($this->alpha, 'DRV-1'), $this->driver($this->alpha, 'gone@test.example', active: false), 'morning');
+
+        $result = $this->generate($this->alpha);
+
+        $this->assertSame(0, Trip::count());
+        $this->assertStringContainsString('driver is inactive', implode(' ', $result['skipped']));
+    }
+
+    public function test_a_route_with_no_stops_is_skipped(): void
+    {
+        $route = $this->route($this->alpha, 'Empty Line', stops: 0);
+        $this->crew($route, 'empty');
+
+        $result = $this->generate($this->alpha);
+
+        $this->assertSame(0, Trip::count());
+        $this->assertStringContainsString('has no stops', implode(' ', $result['skipped']));
+    }
+
+    // ---- tenant isolation ------------------------------------------------------------------------------
+
+    public function test_generating_for_one_provider_never_touches_another_providers_routes(): void
+    {
+        $this->crew($this->route($this->alpha, 'Alpha Line'), 'alpha');
+        $this->crew($this->route($this->beta, 'Beta Line'), 'beta');
+
+        $result = $this->generate($this->alpha);
+
+        $this->assertCount(2, $result['created']);
+        $this->assertSame(0, Trip::where('provider_id', $this->beta->id)->count());
+        $this->assertStringNotContainsString('Beta Line', implode(' ', $result['skipped']));
+    }
+
+    public function test_an_assignment_using_another_providers_vehicle_or_driver_is_refused(): void
+    {
+        $route = $this->route($this->alpha, 'Mixed Line');
+        $this->assign($route, $this->vehicle($this->beta, 'BETA-BUS'), $this->driver($this->alpha, 'mixed@test.example'), 'morning');
+        $this->assign($route, $this->vehicle($this->alpha, 'ALPHA-BUS'), $this->driver($this->beta, 'foreign@test.example'), 'afternoon');
+
+        $result = $this->generate($this->alpha);
+
+        $this->assertSame(0, Trip::count());
+        $this->assertStringContainsString('belongs to another provider', implode(' ', $result['skipped']));
+    }
+
+    // ---- dispatcher button (HTTP) -------------------------------------------------------------------------
+
+    public function test_a_dispatcher_generates_trips_for_their_own_provider_only(): void
+    {
+        $this->crew($this->route($this->alpha, 'Alpha Line'), 'alpha');
+        $this->crew($this->route($this->beta, 'Beta Line'), 'beta');
+        $dispatcher = $this->staff($this->alpha, User::ROLE_DISPATCHER, 'dispatch@test.example');
+
+        $this->actingAs($dispatcher)
+            ->post(route('trips.generate'), ['date' => self::MONDAY])
+            ->assertRedirect(route('trips.index', ['date' => self::MONDAY]))
+            ->assertSessionHas('status', fn ($status) => str_contains($status, '2 trip(s) scheduled'));
+
+        $this->assertSame(2, Trip::where('provider_id', $this->alpha->id)->count());
+        $this->assertSame(0, Trip::where('provider_id', $this->beta->id)->count());
+    }
+
+    public function test_the_generate_request_validates_the_date(): void
+    {
+        $dispatcher = $this->staff($this->alpha, User::ROLE_DISPATCHER, 'dispatch@test.example');
+
+        $this->actingAs($dispatcher)->post(route('trips.generate'), ['date' => '16/11/2026'])->assertSessionHasErrors('date');
+        $this->actingAs($dispatcher)->post(route('trips.generate'), [])->assertSessionHasErrors('date');
+    }
+
+    public function test_guardians_drivers_and_guests_cannot_generate_trips(): void
+    {
+        $this->crew($this->route($this->alpha, 'Alpha Line'), 'alpha');
+
+        $this->post(route('trips.generate'), ['date' => self::MONDAY])->assertRedirect(route('login'));
+
+        foreach ([User::ROLE_GUARDIAN, User::ROLE_DRIVER, User::ROLE_ATTENDANT] as $role) {
+            $this->actingAs($this->staff($this->alpha, $role, "{$role}@test.example"))
+                ->post(route('trips.generate'), ['date' => self::MONDAY])
+                ->assertForbidden();
+        }
+
+        $this->assertSame(0, Trip::count());
+    }
+
+    // ---- automatic scheduling -----------------------------------------------------------------------------------
+
+    public function test_the_generate_command_creates_trips_for_every_active_provider(): void
+    {
+        $this->crew($this->route($this->alpha, 'Alpha Line'), 'alpha');
+        $this->crew($this->route($this->beta, 'Beta Line'), 'beta');
+        $dormant = $this->provider('Dormant Transport', active: false);
+        $this->crew($this->route($dormant, 'Dormant Line'), 'dormant');
+
+        $this->artisan('trips:generate', ['--date' => self::MONDAY])->assertSuccessful();
+
+        $this->assertSame(2, Trip::where('provider_id', $this->alpha->id)->count());
+        $this->assertSame(2, Trip::where('provider_id', $this->beta->id)->count());
+        $this->assertSame(0, Trip::where('provider_id', $dormant->id)->count());
+    }
+
+    public function test_the_generate_command_can_target_one_provider_and_is_safe_to_rerun(): void
+    {
+        $this->crew($this->route($this->alpha, 'Alpha Line'), 'alpha');
+        $this->crew($this->route($this->beta, 'Beta Line'), 'beta');
+
+        $this->artisan('trips:generate', ['--date' => self::MONDAY, '--provider' => $this->alpha->id])->assertSuccessful();
+        $this->artisan('trips:generate', ['--date' => self::MONDAY, '--provider' => $this->alpha->id])->assertSuccessful();
+
+        $this->assertSame(2, Trip::count());
+        $this->assertSame(0, Trip::where('provider_id', $this->beta->id)->count());
+    }
+
+    public function test_generation_is_scheduled_daily_at_five_without_overlap(): void
+    {
+        $events = collect(app(Schedule::class)->events())
+            ->filter(fn ($event) => str_contains((string) $event->command, 'trips:generate'));
+
+        $this->assertCount(1, $events);
+        $event = $events->first();
+        $this->assertSame('0 5 * * *', $event->expression);
+        $this->assertTrue($event->withoutOverlapping);
+    }
+
+    // ---- helpers ------------------------------------------------------------------------------------------------------
+
+    private function provider(string $name, bool $active = true): Provider
+    {
+        return Provider::create(['name' => $name, 'type' => 'school', 'is_active' => $active]);
+    }
+
+    private function route(Provider $provider, string $name, bool $active = true, int $stops = 3): Route
+    {
+        $route = Route::create(['provider_id' => $provider->id, 'name' => $name, 'monthly_fee' => 1000, 'is_active' => $active]);
+
+        for ($i = 1; $i <= $stops; $i++) {
+            $stop = Stop::create([
+                'provider_id' => $provider->id,
+                'name' => "{$name} Stop {$i}",
+                'latitude' => 23.70 + $i / 100,
+                'longitude' => 90.40,
+            ]);
+
+            RouteStop::create([
+                'route_id' => $route->id,
+                'stop_id' => $stop->id,
+                'stop_order' => $i,
+                'morning_scheduled_time' => sprintf('%02d:00:00', 6 + $i),
+                'afternoon_scheduled_time' => sprintf('%02d:00:00', 17 - $i),
+            ]);
+        }
+
+        return $route;
+    }
+
+    private function vehicle(Provider $provider, string $registration, ?string $fitUntil = self::FIT_UNTIL, string $status = 'active'): Vehicle
+    {
+        return Vehicle::create([
+            'provider_id' => $provider->id,
+            'registration_number' => $registration,
+            'capacity' => 30,
+            'fitness_expiry_date' => $fitUntil,
+            'status' => $status,
+        ]);
+    }
+
+    private function staff(Provider $provider, string $role, string $email, bool $active = true): User
+    {
+        return User::create([
+            'provider_id' => $provider->id,
+            'name' => ucfirst($role).' '.$email,
+            'email' => $email,
+            'password' => 'password',
+            'role' => $role,
+            'is_active' => $active,
+        ]);
+    }
+
+    private function driver(Provider $provider, string $email, bool $active = true): User
+    {
+        return $this->staff($provider, User::ROLE_DRIVER, $email, $active);
+    }
+
+    private function assign(Route $route, Vehicle $vehicle, User $driver, string $shift, bool $active = true): StaffAssignment
+    {
+        return StaffAssignment::create([
+            'route_id' => $route->id,
+            'vehicle_id' => $vehicle->id,
+            'driver_id' => $driver->id,
+            'shift' => $shift,
+            'is_active' => $active,
+        ]);
+    }
+
+    /** A healthy morning and afternoon assignment with its own vehicles and drivers. */
+    private function crew(Route $route, string $tag): void
+    {
+        $provider = Provider::findOrFail($route->provider_id);
+
+        foreach (['morning', 'afternoon'] as $shift) {
+            $this->assign(
+                $route,
+                $this->vehicle($provider, strtoupper("{$tag}-{$shift}")),
+                $this->driver($provider, "{$tag}-{$shift}@test.example"),
+                $shift,
+            );
+        }
+    }
+
+    /** @return array{created: list<Trip>, skipped: list<string>} */
+    private function generate(Provider $provider, string $date = self::MONDAY): array
+    {
+        return app(TripService::class)->generateDailyTrips($provider->id, CarbonImmutable::parse($date));
+    }
+}
