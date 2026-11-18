@@ -42,4 +42,9 @@ class Guardian extends Model
     {
         return $this->hasMany(Invoice::class);
     }
+
+    public function authorizedPickups(): HasMany
+    {
+        return $this->hasMany(AuthorizedPickup::class);
+    }
 }
