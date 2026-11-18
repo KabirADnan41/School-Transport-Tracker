@@ -56,3 +56,12 @@ No BLOCKER/HIGH findings. Findings and what was done:
 | 5 | SUGGESTION: HTTP test should assert the session `details` | **Done** |
 
 Not addressed: a MySQL deadlock (error 1213) inside the insert is still uncaught (acceptable edge). Verification after corrections: still **not executed** (no PHP). Re-review of the corrective diff requested.
+
+### Test execution (added after the toolchain was set up on D:)
+
+PHP 8.3.36 and Composer 2.11.2 were installed on D: (SHA-256 verified), `composer install` run from `composer.lock`. Local `.env` is untracked.
+
+- `php -l` on every changed PHP file: no syntax errors.
+- `php artisan test --filter=TripGenerationTest`: **24 passed (77 assertions)**, including the scheduler-registration test (the reviewer could not confirm it statically; it passes).
+- Full suite: **53 passed, 1 failed**. The existing seeder-based `TripSchedulingTest` and `MonthlyBillingTest` pass. The failure is `Tests\Feature\ExampleTest` (skeleton test expecting 200 on `/`), which fails identically on the F5 branch; `main` redirects `/` to the dashboard. This branch changes no routes or views, so it is pre-existing and was left alone.
+- Executed on SQLite in memory (per `phpunit.xml`). **MySQL 8 behaviour is unverified**, as is real cron execution of the 05:00 schedule.
