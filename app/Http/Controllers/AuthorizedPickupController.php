@@ -71,7 +71,7 @@ class AuthorizedPickupController extends Controller
             'student_id' => ['required', 'integer'],
             'name' => ['required', 'string', 'max:120'],
             'relation' => ['required', 'string', 'max:40'],
-            'phone' => ['required', 'string', 'max:20', 'regex:/^[0-9+\-\s()]{6,20}$/'],
+            'phone' => ['required', 'string', 'max:20', 'regex:/^(?=(?:\D*\d){6})[0-9+\-\s()]{6,20}$/'], // at least 6 digits
             'photo' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
         ]);
 
@@ -81,15 +81,11 @@ class AuthorizedPickupController extends Controller
             return back()->withErrors(['student_id' => 'Choose one of your own children.'])->withInput();
         }
 
-        try {
-            $pickup = $this->pickups->addPickup($guardian, $student, [
-                'name' => trim($data['name']),
-                'relation' => trim($data['relation']),
-                'phone' => trim($data['phone']),
-            ], $request->file('photo'));
-        } catch (DomainException $e) {
-            return back()->withErrors(['name' => $e->getMessage()])->withInput();
-        }
+        $pickup = $this->pickups->addPickup($guardian, $student, [
+            'name' => trim($data['name']),
+            'relation' => trim($data['relation']),
+            'phone' => trim($data['phone']),
+        ], $request->file('photo'));
 
         return redirect()->route('pickups.index')
             ->with('status', "{$pickup->name} was added for {$student->name}. Your provider admin must approve them before they can collect your child.");

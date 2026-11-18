@@ -20,7 +20,7 @@ Newest entries last. Each entry is written before independent review (global CLA
 | `routes/web.php` | Replaced the two `Route::resource` lines for guardians/pickups with explicit role-gated routes (smallest change) |
 | `resources/views/guardians/{index,edit}.blade.php`, `resources/views/pickups/{index,create}.blade.php` | Placeholders replaced with working Blade/Tailwind pages |
 | `app/Http/Controllers/DashboardController.php` | Admin gets a "Authorised Pickups" link; guardians link description reworded |
-| `tests/Feature/GuardianPickupTest.php` | New, 32 tests, synthetic data only |
+| `tests/Feature/GuardianPickupTest.php` | New, 33 tests, synthetic data only |
 
 No migration was needed: `guardian_student` and `authorized_pickups` (with `photo_path`, `approval_status`) already exist on `main`.
 
@@ -47,3 +47,20 @@ No migration was needed: `guardian_student` and `authorized_pickups` (with `phot
 - **Not executed.** PHP, Composer and MySQL 8 are not installed on this machine, so neither the test suite nor `php -l` could run. No claim of passing tests is made.
 - Done instead: line-by-line self review; the PNG fixture was decoded and checked (signature, 1x1 IHDR, CRC).
 - Known untested: MySQL 8 behaviour (`lockForUpdate`, `CASE` ordering), real browser rendering of the Blade pages.
+
+### Review round 1 (Sonnet 5.5 xhigh, read-only): PASS WITH SUGGESTIONS, then corrections
+
+Reviewer found no BLOCKER/HIGH application defects. Findings and what was done:
+
+| # | Finding | Action |
+|---|---|---|
+| 1 | MEDIUM: fake uploads report MIME from the file name, so a text file named `photo.png` would pass validation and the test would fail | **Fixed.** Test now uses `notes.txt` and a comment says content sniffing is not simulated |
+| 2 | LOW: phone regex accepted digit-less values; duplicate check compared raw strings | **Fixed.** Regex requires 6+ digits; duplicates compared on digits only; tests cover `++++++`, `((((((`, `12345` and three formats of one number |
+| 3 | LOW: duplicate check not atomic, no unique index | **Deferred.** Needs a unique-index migration (schema change); accepted risk, double-submit could add a duplicate |
+| 4 | LOW: duplicate/photo errors attached to the `name` key | **Fixed.** Service raises `ValidationException` with `phone` / `photo` / `student_id` keys; controller try/catch removed |
+| 5 | LOW: DB cascades (guardian/student/user/provider delete) leave pickup photos on disk | **Deferred, documented.** Not reachable today (other controllers are stubs); whoever builds those deletes must call `GuardianPickupService::removePickup` or clean `pickups/{provider_id}` |
+| 6 | SUGGESTION: accessible names for repeated buttons; reuse model transition rule and `STATUSES` in the view | **Done.** `aria-label` per person; view uses `canTransitionTo()` and `AuthorizedPickup::STATUSES` |
+| 7 | SUGGESTION: duplicated `providerId()` helper | Left as is (two controllers; avoids editing the shared base `Controller`, which teammates also change) |
+| 8 | SUGGESTION: missing tests | **Partly done.** Added guardian-without-profile test. Admin with null provider and concurrent approve not tested |
+
+Verification after corrections: still **not executed** (no PHP). Re-review of the corrective diff requested.

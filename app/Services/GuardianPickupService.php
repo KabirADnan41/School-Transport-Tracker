@@ -9,6 +9,7 @@ use DomainException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
 
 /**
  * SRS F5: link guardians to students, and manage the pickup persons a guardian
@@ -81,27 +82,29 @@ class GuardianPickupService
      *
      * @param  array{name: string, relation: string, phone: string}  $data
      *
-     * @throws DomainException when the child is not linked to the guardian or the person is already listed
+     * @throws ValidationException when the child is not linked to the guardian, the person is already listed, or the photo cannot be saved
      */
     public function addPickup(Guardian $guardian, Student $student, array $data, UploadedFile $photo): AuthorizedPickup
     {
         if (! $guardian->students()->whereKey($student->id)->exists()) {
-            throw new DomainException('Choose one of your own children.');
+            throw ValidationException::withMessages(['student_id' => 'Choose one of your own children.']);
         }
 
+        // Formatting differences ("017-1111-1111" vs "01711111111") must not defeat the duplicate check.
+        $digits = $this->digitsOf($data['phone']);
         $alreadyListed = $guardian->authorizedPickups()
             ->where('student_id', $student->id)
-            ->where('phone', $data['phone'])
-            ->exists();
+            ->pluck('phone')
+            ->contains(fn (string $phone) => $this->digitsOf($phone) === $digits);
 
         if ($alreadyListed) {
-            throw new DomainException('A person with that phone number is already listed for this child.');
+            throw ValidationException::withMessages(['phone' => 'A person with that phone number is already listed for this child.']);
         }
 
         $path = $photo->store("pickups/{$guardian->provider_id}", self::PHOTO_DISK);
 
         if ($path === false) {
-            throw new DomainException('The photo could not be saved. Please try again.');
+            throw ValidationException::withMessages(['photo' => 'The photo could not be saved. Please try again.']);
         }
 
         try {
@@ -149,6 +152,11 @@ class GuardianPickupService
 
             return $locked;
         });
+    }
+
+    private function digitsOf(string $phone): string
+    {
+        return (string) preg_replace('/\D+/', '', $phone);
     }
 
     /** @param  list<string>  $paths */

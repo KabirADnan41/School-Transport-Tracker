@@ -210,14 +210,29 @@ class GuardianPickupTest extends TestCase
 
     public function test_an_invalid_phone_is_rejected(): void
     {
-        $this->actingAs($this->guardianA1->user)
-            ->post(route('pickups.store'), $this->payload($this->childA1, ['phone' => 'call me']))
-            ->assertSessionHasErrors('phone');
+        foreach (['call me', '++++++', '((((((', '12345'] as $phone) {
+            $this->actingAs($this->guardianA1->user)
+                ->post(route('pickups.store'), $this->payload($this->childA1, ['phone' => $phone]))
+                ->assertSessionHasErrors('phone');
+        }
+
+        $this->assertSame(0, AuthorizedPickup::count());
+    }
+
+    public function test_a_guardian_account_without_a_profile_cannot_nominate_and_sees_an_empty_list(): void
+    {
+        $orphan = $this->makeUser($this->providerA, User::ROLE_GUARDIAN, 'Orphan Guardian', 'orphan@test.example');
+
+        $this->actingAs($orphan)->get(route('pickups.create'))->assertForbidden();
+        $this->actingAs($orphan)->post(route('pickups.store'), $this->payload($this->childA1))->assertForbidden();
+        $this->actingAs($orphan)->get(route('pickups.index'))->assertOk()->assertSee('You have not added anyone yet.');
     }
 
     public function test_non_image_and_svg_uploads_are_rejected(): void
     {
-        $text = UploadedFile::fake()->createWithContent('photo.png', 'this is not an image');
+        // Fake uploads report their type from the file name, so these exercise the type rules
+        // (content sniffing of real uploads is done by Laravel and is not simulated here).
+        $text = UploadedFile::fake()->createWithContent('notes.txt', 'this is not an image');
         $svg = UploadedFile::fake()->createWithContent('photo.svg', '<svg xmlns="http://www.w3.org/2000/svg"></svg>');
 
         foreach ([$text, $svg] as $file) {
@@ -251,15 +266,18 @@ class GuardianPickupTest extends TestCase
         $this->assertSame(0, AuthorizedPickup::count());
     }
 
-    public function test_the_same_phone_cannot_be_listed_twice_for_one_child(): void
+    public function test_the_same_phone_cannot_be_listed_twice_for_one_child_however_it_is_formatted(): void
     {
         $this->nominate($this->guardianA1, $this->childA1);
 
-        $this->actingAs($this->guardianA1->user)
-            ->post(route('pickups.store'), $this->payload($this->childA1, ['name' => 'Someone Else']))
-            ->assertSessionHasErrors('name');
+        foreach (['01711111111', '017-1111-1111', '0171 111 1111'] as $phone) {
+            $this->actingAs($this->guardianA1->user)
+                ->post(route('pickups.store'), $this->payload($this->childA1, ['name' => 'Someone Else', 'phone' => $phone]))
+                ->assertSessionHasErrors('phone');
+        }
 
         $this->assertSame(1, AuthorizedPickup::count());
+        $this->assertCount(1, Storage::disk('local')->allFiles('pickups')); // refused duplicates store no photo
     }
 
     public function test_only_guardians_can_add_pickup_people(): void

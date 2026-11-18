@@ -1,5 +1,7 @@
 @extends('layouts.app')
 
+@use('App\Models\AuthorizedPickup')
+
 @section('content')
 @php
     $tones = [
@@ -29,7 +31,7 @@
     @if ($isAdmin)
         <nav class="flex flex-wrap gap-2 text-sm" aria-label="Filter by status">
             <a href="{{ route('pickups.index') }}" @class(['rounded-full px-3 py-1', 'bg-gray-900 text-white' => ! $filter, 'bg-gray-200' => $filter]) @if (! $filter) aria-current="page" @endif>All</a>
-            @foreach (['pending', 'approved', 'rejected'] as $status)
+            @foreach (AuthorizedPickup::STATUSES as $status)
                 <a href="{{ route('pickups.index', ['status' => $status]) }}"
                    @class(['rounded-full px-3 py-1', 'bg-gray-900 text-white' => $filter === $status, 'bg-gray-200' => $filter !== $status])
                    @if ($filter === $status) aria-current="page" @endif>{{ ucfirst($status) }}</a>
@@ -53,19 +55,19 @@
 
             <div class="flex gap-2">
                 @if ($isAdmin)
-                    @if ($pickup->approval_status !== 'approved')
+                    @if ($pickup->canTransitionTo(AuthorizedPickup::STATUS_APPROVED))
                         <form method="POST" action="{{ route('pickups.approve', $pickup) }}">@csrf
-                            <button type="submit" class="rounded-lg bg-green-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-green-700">Approve</button>
+                            <button type="submit" aria-label="Approve {{ $pickup->name }}" class="rounded-lg bg-green-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-green-700">Approve</button>
                         </form>
                     @endif
-                    @if ($pickup->approval_status !== 'rejected')
+                    @if ($pickup->canTransitionTo(AuthorizedPickup::STATUS_REJECTED))
                         <form method="POST" action="{{ route('pickups.reject', $pickup) }}">@csrf
-                            <button type="submit" class="rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-700">Reject</button>
+                            <button type="submit" aria-label="Reject {{ $pickup->name }}" class="rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-700">Reject</button>
                         </form>
                     @endif
                 @else
                     <form method="POST" action="{{ route('pickups.destroy', $pickup) }}" onsubmit="return confirm('Remove this person?')">@csrf @method('DELETE')
-                        <button type="submit" class="rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-medium hover:bg-gray-100">Remove</button>
+                        <button type="submit" aria-label="Remove {{ $pickup->name }}" class="rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-medium hover:bg-gray-100">Remove</button>
                     </form>
                 @endif
             </div>
