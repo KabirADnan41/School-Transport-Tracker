@@ -5,7 +5,6 @@ namespace App\Models;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /** A day a provider does not run trips. Scoped to one provider (tenant). */
 class Holiday extends Model
@@ -17,11 +16,6 @@ class Holiday extends Model
         return [
             'date' => 'date',
         ];
-    }
-
-    public function provider(): BelongsTo
-    {
-        return $this->belongsTo(Provider::class);
     }
 
     public function scopeForProvider(Builder $query, int $providerId): void

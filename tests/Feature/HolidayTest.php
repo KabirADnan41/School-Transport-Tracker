@@ -70,6 +70,26 @@ class HolidayTest extends TestCase
             ->assertOk()->assertSee('Beta Day')->assertDontSee('Alpha Day');
     }
 
+    public function test_holiday_names_are_escaped_when_shown(): void
+    {
+        $this->holiday($this->alpha, '2026-12-16', '<script>alert(1)</script>');
+
+        $this->actingAs($this->adminA)->get(route('holidays.index'))
+            ->assertOk()->assertDontSee('<script>alert(1)</script>', false)->assertSee('&lt;script&gt;', false);
+    }
+
+    public function test_a_staff_account_with_no_provider_is_refused(): void
+    {
+        $orphan = User::create([
+            'provider_id' => null, 'name' => 'No Provider', 'email' => 'orphan@test.example',
+            'password' => 'password', 'role' => User::ROLE_ADMIN, 'is_active' => true,
+        ]);
+
+        $this->actingAs($orphan)->get(route('holidays.index'))->assertForbidden();
+        $this->actingAs($orphan)->post(route('holidays.store'), ['date' => '2026-12-20', 'name' => 'X'])->assertForbidden();
+        $this->assertSame(0, Holiday::count());
+    }
+
     public function test_invalid_input_is_rejected(): void
     {
         $cases = [
@@ -79,7 +99,9 @@ class HolidayTest extends TestCase
             'not a date' => [['date' => 'tomorrow', 'name' => 'X'], 'date'],
             'missing name' => [['date' => '2026-12-16'], 'name'],
             'blank name' => [['date' => '2026-12-16', 'name' => '   '], 'name'],
-            'name too long' => [['date' => '2026-12-16', 'name' => str_repeat('a', 121)], 'name'],
+            'year too early' => [['date' => '0999-01-01', 'name' => 'X'], 'date'],
+            'year too late' => [['date' => '2100-01-01', 'name' => 'X'], 'date'],
+            'name too long' =>[['date' => '2026-12-16', 'name' => str_repeat('a', 121)], 'name'],
         ];
 
         foreach ($cases as $label => [$payload, $field]) {

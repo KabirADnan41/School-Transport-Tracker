@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Holiday;
+use App\Models\Trip;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -31,8 +32,8 @@ class HolidayController extends Controller
         $providerId = $this->providerId($request);
 
         $data = $request->validate([
-            'date' => ['required', 'date_format:Y-m-d'],
-            'name' => ['required', 'string', 'max:120'],
+            'date' => ['required', 'date_format:Y-m-d', 'after_or_equal:2000-01-01', 'before:2100-01-01'],
+            'name' => ['required', 'string', 'max:120'], // TrimStrings middleware already trims it
         ]);
 
         $duplicate = ValidationException::withMessages(['date' => 'That date is already a holiday.']);
@@ -42,17 +43,29 @@ class HolidayController extends Controller
         }
 
         try {
-            Holiday::create(['provider_id' => $providerId, 'date' => $data['date'], 'name' => trim($data['name'])]);
+            Holiday::create(['provider_id' => $providerId, 'date' => $data['date'], 'name' => $data['name']]);
         } catch (UniqueConstraintViolationException) {
             throw $duplicate; // a concurrent request added the same date first
         }
 
-        return redirect()->route('holidays.index')->with('status', "{$data['date']} was added as a holiday. No trips will be generated that day.");
+        // Adding a holiday only stops FUTURE generation; trips already made for the day stay as they are.
+        $existing = Trip::query()
+            ->where('provider_id', $providerId)
+            ->whereDate('trip_date', $data['date'])
+            ->where('status', '!=', Trip::STATUS_CANCELLED)
+            ->count();
+
+        $message = "{$data['date']} was added as a holiday. No new trips will be generated that day.";
+        if ($existing > 0) {
+            $message .= " {$existing} trip(s) already scheduled for that day were not changed.";
+        }
+
+        return redirect()->route('holidays.index')->with('status', $message);
     }
 
     public function destroy(Request $request, Holiday $holiday): RedirectResponse
     {
-        abort_unless($holiday->provider_id === $this->providerId($request), 404);
+        abort_unless((int) $holiday->provider_id === $this->providerId($request), 404);
 
         $holiday->delete();
 

@@ -91,3 +91,19 @@ Branch `feature/f6-automatic-trip-scheduling`. Closes the "holidays pending" gap
 - `php -l` clean on all changed files.
 - `HolidayTest` 12 passed; `TripGenerationTest` 30 passed; full suite 71 passed, 1 failed. The failure is the pre-existing `Tests\Feature\ExampleTest` (`/` redirects 302 to `/dashboard`), identical on `main`.
 - Not verified: MySQL 8 (migration, unique index, error class), browser rendering of the Blade page, real cron run.
+
+### F6 holidays — review round 1 (Sonnet 5.5 xhigh, read-only, commit 6950de6): PASS WITH SUGGESTIONS
+No BLOCKER/HIGH. Tenant isolation, authorization, `whereDate` handling, race handling and test validity were checked and confirmed by the reviewer.
+
+| # | Sev | Finding | Action |
+|---|-----|---------|--------|
+| 1 | MEDIUM | Flash said "No trips will be generated" though trips already made for that day remain | Fixed: wording is "No new trips…", and a count of the provider's non-cancelled trips already on that date is appended. Holidays deliberately do not cancel trips (that would be a new behaviour; owner decision). Test added. |
+| 2 | LOW | Redundant `trim()` after TrimStrings middleware | Removed. Existence pre-check kept as the friendly path beside the unique-violation catch. |
+| 3 | LOW | `date_format` accepts years 0000-9999 (MySQL strict-mode risk) | Fixed: `after_or_equal:2000-01-01`, `before:2100-01-01`; tests added. |
+| 4 | LOW | `provider_id` compared raw against an int-typed id | Fixed: cast to int. |
+| 5 | LOW | Field errors not linked to inputs; small Remove button | Deferred (layout shows errors globally; browser rendering unverified). |
+| 6 | LOW | Test gaps | Added: null-provider 403, HTML escaping of a name, the existing-trips warning, year bounds. Pagination and the "(past)" marker not covered. |
+| 7 | LOW | Name may contain control characters | Deferred: same-tenant staff only, negligible. |
+| 8 | SUGGESTION | Unused `provider()` relation | Removed. |
+
+Verification after fixes (SQLite): full suite 74 passed, 1 failed (pre-existing `ExampleTest`, 302 vs 200). MySQL 8 and browser still unverified.

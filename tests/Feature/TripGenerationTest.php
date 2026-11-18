@@ -187,6 +187,21 @@ class TripGenerationTest extends TestCase
         $this->assertSame(0, Trip::count());
     }
 
+    public function test_adding_a_holiday_after_generation_warns_that_existing_trips_are_unchanged(): void
+    {
+        $this->crew($this->route($this->alpha, 'North Line'), 'north');
+        $this->crew($this->route($this->beta, 'Beta Line'), 'beta');
+        $this->generate($this->alpha);
+        $this->generate($this->beta);
+        $dispatcher = $this->staff($this->alpha, User::ROLE_DISPATCHER, 'dispatch@test.example');
+
+        $this->actingAs($dispatcher)
+            ->post(route('holidays.store'), ['date' => self::MONDAY, 'name' => 'Late Holiday'])
+            ->assertSessionHas('status', fn ($s) => str_contains($s, '2 trip(s) already scheduled')); // alpha's two, not beta's
+
+        $this->assertSame(2, Trip::where('provider_id', $this->alpha->id)->count()); // nothing was cancelled or deleted
+    }
+
     public function test_the_scheduled_command_also_skips_holidays_for_that_provider_only(): void
     {
         $this->crew($this->route($this->alpha, 'Alpha Line'), 'alpha');
