@@ -753,4 +753,24 @@ class GuardianPickupTest extends TestCase
             ->latest('id')
             ->firstOrFail();
     }
+
+    public function test_each_invalid_field_on_the_nomination_form_is_flagged_and_tied_to_its_own_message(): void
+    {
+        $html = $this->actingAs($this->guardianA1->user)->from(route('pickups.create'))->followingRedirects()
+            ->post(route('pickups.store'), ['student_id' => '', 'name' => '', 'relation' => '', 'phone' => ''])
+            ->assertOk()->getContent();
+
+        foreach (['student_id', 'name', 'relation', 'phone', 'photo'] as $field) {
+            // The attributes must sit on the field itself, and the message it points at must exist and not be empty.
+            $this->assertMatchesRegularExpression('/<(input|select) id="'.$field.'"[^>]*aria-invalid="true"/s', $html, $field);
+            $this->assertMatchesRegularExpression('/<(input|select) id="'.$field.'"[^>]*aria-describedby="[^"]*'.$field.'-error/s', $html, $field);
+            $this->assertMatchesRegularExpression('/<p id="'.$field.'-error"[^>]*>\s*\S/s', $html, $field);
+        }
+    }
+
+    public function test_a_clean_nomination_form_carries_no_error_markup(): void
+    {
+        $this->actingAs($this->guardianA1->user)->get(route('pickups.create'))
+            ->assertOk()->assertDontSee('aria-invalid', false)->assertDontSee('-error"', false);
+    }
 }
