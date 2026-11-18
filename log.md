@@ -136,3 +136,22 @@ F5: "guardians add pickup persons (name, relation, phone, photo) that the admin 
 - MySQL concurrency (real `POST /pickups` through the full stack in 8 parallel PHP processes released by a timing barrier, authenticated by a real session cookie; 3+4 rounds of 4 scenarios): 8 identical submissions -> exactly 1 row, 1 photo; 8 differently-typed identical -> 1 row; 8 different people on one phone -> 8 rows, 8 photos; 4x A + 4x B -> 2 rows. 0 server errors, 0 duplicate identities. MySQL raised 80 `ER_DUP_ENTRY` errors during the run, so the races did reach the unique key and were handled as validation errors.
 - MySQL rollback: refused (nothing changed) while two people shared a phone; after removing the conflict, rolled back both migrations and re-applied them with a backfill; final keys correct; guardian delete still cascades.
 - Not verified: browser behaviour of a real double-click; production MySQL (no production DB touched).
+
+### F5 identity rule — review round 1 (Sonnet 5.5 xhigh, read-only, commit 5921814): PASS WITH SUGGESTIONS
+No BLOCKER/HIGH. Reviewer confirmed the requirement is met, the migration order is right (new key before the old one is dropped), the service catch cannot mask another unique violation, and the lost-race test is genuine.
+
+| # | Sev | Finding | Action |
+|---|-----|---------|--------|
+| 1 | MEDIUM | An admin's approve/reject re-saved the row and recomputed `phone_digits`/`name_key`; a row with a key from an older normaliser (or an environment without intl) could collide and turn the decision into a 500 | Fixed: keys are recomputed only when the row is new or `name`/`phone` is dirty. RED proven by mutation (guard removed -> the new stale-key approval test FAILS). |
+| 2 | LOW | Invisible paste characters (ZWSP, word joiner, BOM, soft hyphen, LRM/RLM) made one person look like two | Fixed: stripped before comparison; ZWJ/ZWNJ deliberately kept. Test added. |
+| 3 | LOW | `name_key` could exceed `varchar(255)` after expansion (U+FB2C: 120 chars -> 360) -> MySQL strict "Data too long" | Fixed: `varchar(480)` (4 x 120; index 2016 bytes < 3072). Test with the 120 x U+FB2C name. |
+| 4 | LOW | Migration depends on app code / intl at migration time | Documented in the migration and `nameKey()` docblocks: re-backfill migration needed if the normaliser changes. |
+| 5 | LOW | `php.ini` edit for intl was not explicitly requested | Disclosed (see environment note). Surfaced to the owner; also `ext-intl` is not declared in `composer.json` (a manifest change, needs approval). |
+| 6 | LOW | Collation tests only prove something on MySQL | Added a MySQL-only test asserting `utf8mb4_bin` and that accent/nukta-different names coexist; it RAN on MySQL 8.0.46 (not skipped). |
+| 7 | LOW (owner rule) | Two people with an identical name on one phone (father/son "Md. Karim") cannot both be listed; `relation` is not in the key | Inherent in the approved rule. Surfaced to the owner. |
+
+### MySQL 8.0.46 re-verification on the final F5 code (private instance, guard before every run)
+- Full suite 86 tests, 85 passed; only the stale `ExampleTest` fails (fixed on `test/example-test-root-redirect`). The MySQL-only collation test ran.
+- Nomination races (8 parallel real `POST /pickups`, 4 scenarios x 3 rounds): all as expected, 0 server errors.
+- Admin decisions (the `lockForUpdate` path, 8 parallel admins x 5 rounds): same action -> exactly 1 applied and 7 refused every round; 70 InnoDB row-lock waits, so requests genuinely queued.
+- Mixed approve/reject on one nomination: no errors, every request applied or refused, valid final state. Because the existing rule lets an admin flip approved<->rejected, several opposite clicks can all apply in turn and the LAST one wins (sometimes 8 of 8 applied). This is the existing behaviour (`canTransitionTo`); the SRS says only that the admin "approves", so it is surfaced as an owner decision, not changed.

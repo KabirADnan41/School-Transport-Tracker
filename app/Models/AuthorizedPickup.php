@@ -40,8 +40,13 @@ class AuthorizedPickup extends Model
     protected static function booted(): void
     {
         static::saving(function (self $pickup) {
-            $pickup->phone_digits = self::digitsOf((string) $pickup->phone);
-            $pickup->name_key = self::nameKey((string) $pickup->name);
+            // Only when the person's identity can have changed. An admin's approve/reject must never touch the
+            // key columns: a row written by an older normaliser could otherwise collide with another row and turn
+            // that decision into an error.
+            if (! $pickup->exists || $pickup->isDirty(['name', 'phone'])) {
+                $pickup->phone_digits = self::digitsOf((string) $pickup->phone);
+                $pickup->name_key = self::nameKey((string) $pickup->name);
+            }
         });
     }
 
@@ -54,8 +59,11 @@ class AuthorizedPickup extends Model
     /**
      * The one definition of "same name": Unicode NFC (so composed and decomposed forms of the same Bengali or
      * accented letters match), lower-cased, every run of whitespace collapsed to one space, trimmed.
-     * Punctuation and invisible joiners are deliberately kept: they can change the written name.
+     * Punctuation and the zero-width JOINER / NON-JOINER (U+200D / U+200C) are deliberately kept: they change how Bengali
+     * is written. Other invisible characters that messaging apps add when text is pasted (zero-width space, word joiner,
+     * byte-order mark, soft hyphen, left/right-to-left marks) are dropped, so they cannot make one person look like two.
      * NFC needs PHP's intl extension; without it the rest still applies (duplicates are then only caught less often).
+     * If this function ever changes, existing rows keep their old keys: ship a migration that re-backfills them.
      */
     public static function nameKey(string $name): string
     {
@@ -63,6 +71,7 @@ class AuthorizedPickup extends Model
             $name = \Normalizer::normalize($name, \Normalizer::FORM_C) ?: $name;
         }
 
+        $name = preg_replace('/[\x{200B}\x{2060}\x{FEFF}\x{00AD}\x{200E}\x{200F}]/u', '', $name) ?? $name;
         $name = mb_strtolower($name, 'UTF-8');
 
         return trim(preg_replace('/[\p{Z}\s]+/u', ' ', $name) ?? $name);

@@ -60,6 +60,25 @@ class PickupIdentityMigrationTest extends TestCase
         $this->assertFalse(Schema::hasIndex(self::TABLE, self::OLD_KEY));
     }
 
+    public function test_on_mysql_the_name_key_is_compared_exactly_not_by_a_case_and_accent_insensitive_collation(): void
+    {
+        if (! in_array(DB::getDriverName(), ['mysql', 'mariadb'], true)) {
+            $this->markTestSkipped('Collations are a MySQL/MariaDB concern (SQLite compares exactly).');
+        }
+
+        $collation = DB::selectOne(
+            'select collation_name c from information_schema.columns where table_schema = database() and table_name = ? and column_name = ?',
+            [self::TABLE, 'name_key'],
+        )->c;
+        $this->assertSame('utf8mb4_bin', $collation);
+
+        // Names that a *_ci collation would merge are still different people.
+        foreach (['José', 'Jose', "রড", "রড\u{09BC}"] as $name) {
+            $this->pickup($name, '01711111111');
+        }
+        $this->assertSame(4, AuthorizedPickup::count());
+    }
+
     public function test_upgrading_existing_rows_backfills_the_name_key_and_then_allows_shared_phones(): void
     {
         $this->migration()->down(); // back to the phone-only key, as deployed after the previous migration

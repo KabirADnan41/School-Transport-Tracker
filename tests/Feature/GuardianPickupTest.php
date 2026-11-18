@@ -322,6 +322,54 @@ class GuardianPickupTest extends TestCase
         $this->assertNotSame(AuthorizedPickup::nameKey("র\u{200D}্যালি"), AuthorizedPickup::nameKey('র্যালি')); // a joiner can change the written name
     }
 
+    public function test_invisible_paste_characters_do_not_make_one_person_look_like_two(): void
+    {
+        $clean = AuthorizedPickup::nameKey('Rahim Uddin');
+
+        foreach (["Rahim\u{200B} Uddin", "\u{FEFF}Rahim Uddin", "Ra\u{00AD}him Uddin", "Rahim Uddin\u{200E}", "Rahim\u{2060} Uddin"] as $pasted) {
+            $this->assertSame($clean, AuthorizedPickup::nameKey($pasted), 'U+'.dechex(mb_ord(preg_replace('/[A-Za-z ]/', '', $pasted), 'UTF-8')));
+        }
+
+        // ZWJ / ZWNJ stay: they change how Bengali is written.
+        $this->assertNotSame(AuthorizedPickup::nameKey("র\u{200D}্যালি"), AuthorizedPickup::nameKey('র্যালি'));
+    }
+
+    public function test_the_longest_allowed_name_still_fits_the_key_column_after_normalisation(): void
+    {
+        // 120 characters (the form limit) of a letter that normalises to three code points (U+FB2C), the worst realistic expansion.
+        $longest = str_repeat("\u{FB2C}", 120);
+
+        $this->assertLessThanOrEqual(480, mb_strlen(AuthorizedPickup::nameKey($longest)));
+
+        $this->nominate($this->guardianA1, $this->childA1, ['name' => $longest]);
+
+        $this->assertSame(1, AuthorizedPickup::count());
+    }
+
+    public function test_approving_a_row_with_a_stale_key_still_works_and_leaves_the_key_alone(): void
+    {
+        // A row whose stored key was written by an older normaliser (or an environment without intl), next to a row
+        // for the same person written correctly. Re-saving the stale row must not recompute its key into a collision.
+        $stale = $this->pickupRow($this->guardianA1, $this->childA1, '01711111111', 'Uncle Salim');
+        DB::table('authorized_pickups')->where('id', $stale->id)->update(['name_key' => 'uncle salim (older normaliser)']);
+        $this->pickupRow($this->guardianA1, $this->childA1, '01711111111', 'Uncle Salim'); // the correct key, which a recompute would produce
+
+        $this->actingAs($this->adminA)->post(route('pickups.approve', $stale))->assertSessionHasNoErrors();
+
+        $row = $stale->fresh();
+        $this->assertSame(AuthorizedPickup::STATUS_APPROVED, $row->approval_status);
+        $this->assertSame('uncle salim (older normaliser)', $row->name_key);
+    }
+
+    public function test_changing_the_name_or_phone_does_recompute_the_key(): void
+    {
+        $pickup = $this->pickupRow($this->guardianA1, $this->childA1, '01711111111', 'Uncle Salim');
+
+        $pickup->update(['name' => 'Uncle  SALIM Khan']);
+
+        $this->assertSame('uncle salim khan', $pickup->fresh()->name_key);
+    }
+
     public function test_composed_and_decomposed_unicode_forms_of_a_name_are_the_same_person(): void
     {
         if (! class_exists(\Normalizer::class)) {

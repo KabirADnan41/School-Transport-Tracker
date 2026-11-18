@@ -19,9 +19,11 @@ use Illuminate\Support\Facades\Schema;
  *   down(): refuses (changing nothing) if people sharing a phone now exist, because the old key could not
  *           hold them; otherwise restores the old key and drops name_key.
  *
- * Names are normalised by AuthorizedPickup::nameKey(), the same function the model uses on every save, so a
- * backfilled row and a freshly saved row always agree. Every step is guarded so a half-finished run can be
- * repeated (MySQL cannot roll DDL back).
+ * Names are normalised by AuthorizedPickup::nameKey(), the same function the model uses when a person's name
+ * or phone is saved, so a backfilled row and a freshly saved row agree. Two caveats: (1) the backfill runs
+ * in the CLI, whose PHP may or may not have the intl extension, which changes the NFC step; (2) if nameKey()
+ * is changed later, existing rows keep their old keys, so that change needs its own re-backfill migration.
+ * Every step is guarded so a half-finished run can be repeated (MySQL cannot roll DDL back).
  */
 return new class extends Migration
 {
@@ -33,7 +35,10 @@ return new class extends Migration
     {
         if (! Schema::hasColumn(self::TABLE, 'name_key')) {
             Schema::table(self::TABLE, function (Blueprint $table) {
-                $column = $table->string('name_key', 255)->default('')->after('phone_digits');
+                // 480 = 4 x the 120-character name limit: Unicode normalisation and lower-casing can turn one
+                // character into up to four. The whole key stays far below InnoDB's 3072-byte index limit
+                // (8 + 8 + 20x4 + 480x4 = 2016 bytes under utf8mb4).
+                $column = $table->string('name_key', 480)->default('')->after('phone_digits');
 
                 // Exact comparison of the normalised name. MySQL's default *_ci collations are case-, accent-
                 // and some combining-mark-insensitive (e.g. the Bengali nukta), which would merge distinct names.
