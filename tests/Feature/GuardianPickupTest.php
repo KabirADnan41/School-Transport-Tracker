@@ -7,6 +7,7 @@ use App\Models\Guardian;
 use App\Models\Provider;
 use App\Models\Student;
 use App\Models\User;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -280,6 +281,79 @@ class GuardianPickupTest extends TestCase
         $this->assertCount(1, Storage::disk('local')->allFiles('pickups')); // refused duplicates store no photo
     }
 
+    // ---- duplicate-submission race (database-level guarantee) ----------------------------------------
+
+    public function test_the_database_refuses_the_same_person_twice_for_one_guardian_and_child(): void
+    {
+        $this->pickupRow($this->guardianA1, $this->childA1, '01711111111');
+
+        foreach (['017-1111-1111', '0171 111 1111', '(017) 11111111'] as $variant) {
+            try {
+                $this->pickupRow($this->guardianA1, $this->childA1, $variant);
+                $this->fail("A duplicate written as {$variant} should have been refused.");
+            } catch (UniqueConstraintViolationException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+
+        $this->assertSame(1, AuthorizedPickup::count());
+    }
+
+    public function test_the_digits_column_is_derived_from_the_phone_and_follows_updates(): void
+    {
+        $pickup = $this->pickupRow($this->guardianA1, $this->childA1, '017-1111-1111');
+        $this->assertSame('01711111111', $pickup->phone_digits);
+
+        $pickup->update(['phone' => '(017) 2222 2222']);
+        $this->assertSame('01722222222', $pickup->fresh()->phone_digits);
+    }
+
+    public function test_a_lost_race_is_reported_as_a_phone_error_and_leaves_no_orphan_photo(): void
+    {
+        // The duplicate check passes, then a simultaneous submission of the same person lands first.
+        $fired = false;
+        AuthorizedPickup::creating(function () use (&$fired) {
+            if (! $fired) {
+                $fired = true;
+                $this->pickupRow($this->guardianA1, $this->childA1, '017-1111-1111');
+            }
+        });
+
+        try {
+            $this->actingAs($this->guardianA1->user)
+                ->post(route('pickups.store'), $this->payload($this->childA1))
+                ->assertSessionHasErrors('phone');
+        } finally {
+            AuthorizedPickup::flushEventListeners();
+        }
+
+        $this->assertSame(1, AuthorizedPickup::count());
+        $this->assertSame([], Storage::disk('local')->allFiles('pickups')); // the losing upload was cleaned up
+    }
+
+    public function test_the_constraint_does_not_block_legitimate_nominations(): void
+    {
+        $this->guardianA1->students()->attach($this->childA2); // a second child of the same guardian
+        $this->guardianA2->students()->attach($this->childA1); // a second guardian of the first child
+
+        $this->nominate($this->guardianA1, $this->childA1);                                      // the person, for child one
+        $this->nominate($this->guardianA1, $this->childA2);                                      // the same person, for child two
+        $this->nominate($this->guardianA2, $this->childA1);                                      // the same person, nominated by another guardian
+        $this->nominate($this->guardianA1, $this->childA1, ['name' => 'Aunt Rina', 'phone' => '01822222222']); // a different person
+
+        $this->assertSame(4, AuthorizedPickup::count());
+    }
+
+    public function test_a_removed_nomination_can_be_made_again(): void
+    {
+        $first = $this->nominate($this->guardianA1, $this->childA1);
+
+        $this->actingAs($this->guardianA1->user)->delete(route('pickups.destroy', $first))->assertRedirect();
+        $this->nominate($this->guardianA1, $this->childA1);
+
+        $this->assertSame(1, AuthorizedPickup::count());
+    }
+
     public function test_only_guardians_can_add_pickup_people(): void
     {
         foreach ([$this->adminA, $this->dispatcherA] as $user) {
@@ -472,6 +546,19 @@ class GuardianPickupTest extends TestCase
     private function photo(): UploadedFile
     {
         return UploadedFile::fake()->createWithContent('face.png', base64_decode(self::PNG));
+    }
+
+    /** A nomination row written directly (no HTTP, no photo), to exercise the database constraint. */
+    private function pickupRow(Guardian $guardian, Student $student, string $phone): AuthorizedPickup
+    {
+        return AuthorizedPickup::create([
+            'guardian_id' => $guardian->id,
+            'student_id' => $student->id,
+            'name' => 'Row Person',
+            'relation' => 'Uncle',
+            'phone' => $phone,
+            'approval_status' => AuthorizedPickup::STATUS_PENDING,
+        ]);
     }
 
     /** @return array<string, mixed> */

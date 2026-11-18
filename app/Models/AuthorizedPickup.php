@@ -31,6 +31,14 @@ class AuthorizedPickup extends Model
         'approval_status',
     ];
 
+    /** phone_digits is derived, never supplied: it backs the unique (guardian, child, person) key. */
+    protected static function booted(): void
+    {
+        static::saving(function (self $pickup) {
+            $pickup->phone_digits = preg_replace('/\D+/', '', (string) $pickup->phone);
+        });
+    }
+
     public function guardian(): BelongsTo
     {
         return $this->belongsTo(Guardian::class);

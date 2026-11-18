@@ -6,6 +6,7 @@ use App\Models\AuthorizedPickup;
 use App\Models\Guardian;
 use App\Models\Student;
 use DomainException;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -21,6 +22,8 @@ use Illuminate\Validation\ValidationException;
 class GuardianPickupService
 {
     public const PHOTO_DISK = 'local';
+
+    private const DUPLICATE_PHONE = 'A person with that phone number is already listed for this child.';
 
     /**
      * Make the guardian's linked students exactly $studentIds. Students from another
@@ -98,7 +101,7 @@ class GuardianPickupService
             ->contains(fn (string $phone) => $this->digitsOf($phone) === $digits);
 
         if ($alreadyListed) {
-            throw ValidationException::withMessages(['phone' => 'A person with that phone number is already listed for this child.']);
+            throw ValidationException::withMessages(['phone' => self::DUPLICATE_PHONE]);
         }
 
         $path = $photo->store("pickups/{$guardian->provider_id}", self::PHOTO_DISK);
@@ -117,6 +120,11 @@ class GuardianPickupService
                 'photo_path' => $path,
                 'approval_status' => AuthorizedPickup::STATUS_PENDING,
             ]);
+        } catch (UniqueConstraintViolationException) {
+            // A simultaneous submission of the same person won the race the check above cannot close.
+            $this->deletePhotos([$path]);
+
+            throw ValidationException::withMessages(['phone' => self::DUPLICATE_PHONE]);
         } catch (\Throwable $e) {
             $this->deletePhotos([$path]);
 

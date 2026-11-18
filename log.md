@@ -74,3 +74,28 @@ PHP 8.3.36 and Composer 2.11.2 were installed on D: (SHA-256 verified), `compose
 - After the fix: **33 passed (191 assertions)**.
 - Full suite: **62 passed, 1 failed**. The failure is `Tests\Feature\ExampleTest` (skeleton test expecting 200 on `/`); `main` redirects `/` to the dashboard, unrelated to F5 and not modified here.
 - Executed on SQLite in memory (per `phpunit.xml`). **MySQL 8 behaviour is still unverified** (e.g. `lockForUpdate`, `CASE` ordering).
+
+## 2026-11-18 — F5 hardening: duplicate-submission race on pickup nominations
+
+Branch `feature/f5-guardian-authorized-pickups`. Scope: F5 only (no F3/F4 or other features).
+
+### Problem (confirmed real)
+`GuardianPickupService::addPickup` checked "same person already listed" with a read, then inserted. Two simultaneous submissions (double-click, retry, two tabs) can both pass the read and both insert: two identical pending rows, two stored photos, two admin approvals for one person. Nothing in the schema prevented it.
+
+### Changes made
+- `database/migrations/2026_11_18_000030_add_phone_digits_unique_to_authorized_pickups_table.php` (new): adds `phone_digits` (string 20), backfills it from `phone`, then `UNIQUE(guardian_id, student_id, phone_digits)`. Duplicates in existing data are detected in PHP BEFORE any schema change and abort the migration with a message; nothing is deleted. Column add is guarded so a re-run is safe (MySQL cannot roll DDL back). `down()` drops the key and column.
+- `app/Models/AuthorizedPickup.php`: `saving` hook derives `phone_digits` from `phone`, so it cannot drift and callers never supply it.
+- `app/Services/GuardianPickupService.php`: `UniqueConstraintViolationException` on create is caught, the just-stored photo is deleted, and a `phone` ValidationException is raised (same message as the pre-check). The existing pre-check stays as the friendly fast path. Message moved to one constant.
+- `tests/Feature/GuardianPickupTest.php`: +5 tests (DB refuses formatted duplicates; digits derived and follow updates; simulated lost race gives a `phone` error and leaves no orphan photo; legitimate nominations still allowed; a removed nomination can be re-made).
+
+### Why this key is safe for legitimate records
+The key includes guardian and child, so these remain allowed: the same person for a second child; the same person nominated by a second guardian of the same child; different people (different phones). It matches the rule the service already enforced, so no previously accepted behaviour changes.
+Known limitation (owner may wish to decide): two different people who share one phone number (e.g. a household landline) cannot both be listed by the same guardian for the same child. This was already true at service level; the SRS is silent. Rejected nominations also still count, so a guardian removes a rejected one before re-nominating.
+
+### SRS re-check (local PDF)
+The SRS lists name, relation, phone and photo as the nomination fields and says an admin approves. Photo stays required; only Admin can approve or reject (guardians, dispatchers and other providers' admins are refused; covered by existing tests).
+
+### Verification (SQLite only)
+- `php -l` clean. `GuardianPickupTest` 38 passed. Full suite 67 passed, 1 failed: the pre-existing `ExampleTest` (302 vs 200), unrelated.
+- Migration exercised by hand on an isolated scratch SQLite file (not a shared DB): aborts with duplicates present and leaves the schema untouched; succeeds after cleanup and backfills digits; rolls back and re-migrates.
+- Not verified: MySQL 8 (index creation, `UniqueConstraintViolationException` mapping), browser behaviour of a real double-click.
