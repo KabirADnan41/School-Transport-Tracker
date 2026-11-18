@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Alert;
+use App\Models\Holiday;
 use App\Models\Route;
 use App\Models\StaffAssignment;
 use App\Models\Student;
@@ -30,6 +31,7 @@ class TripService
 
     /**
      * Create the day's trips from every active staff assignment of the provider.
+     * Nothing is created on a non-operating weekday or on one of the provider's holidays.
      * Safe to run more than once: trips that already exist are skipped, and a run
      * racing another one is absorbed by the (route, date, shift) unique key.
      * Every active route and shift that gets no trip is explained in `skipped`.
@@ -43,6 +45,13 @@ class TripService
 
         if (! in_array($date->dayOfWeek, config('transport.operating_days'), true)) {
             $result['skipped'][] = "{$date->format('l, j M Y')} is not an operating day.";
+
+            return $result;
+        }
+
+        // Each provider keeps its own holiday calendar; another provider's holidays never apply.
+        if ($holiday = Holiday::forProviderOn($providerId, $date)) {
+            $result['skipped'][] = "{$date->format('l, j M Y')} is a holiday ({$holiday->name}); no trips were generated.";
 
             return $result;
         }

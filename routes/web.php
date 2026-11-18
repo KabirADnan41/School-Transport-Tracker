@@ -10,6 +10,7 @@ use App\Http\Controllers\{
     StudentController,
     GuardianController,
     AuthorizedPickupController,
+    HolidayController,
     TripController,
     TripChecklistController,
     LocationController,
@@ -61,6 +62,9 @@ Route::middleware('auth')->group(function () {
 
     Route::middleware('role:admin,dispatcher')->group(function () {
         Route::post('trips/generate', [TripController::class, 'generate'])->name('trips.generate');
+        Route::get('holidays', [HolidayController::class, 'index'])->name('holidays.index');
+        Route::post('holidays', [HolidayController::class, 'store'])->name('holidays.store');
+        Route::delete('holidays/{holiday}', [HolidayController::class, 'destroy'])->name('holidays.destroy');
         Route::post('alerts/check-delays', [AlertController::class, 'checkDelays'])->name('alerts.check');
         Route::post('alerts/{alert}/acknowledge', [AlertController::class, 'acknowledge'])->name('alerts.acknowledge');
         Route::post('alerts/{alert}/resolve', [AlertController::class, 'resolve'])->name('alerts.resolve');

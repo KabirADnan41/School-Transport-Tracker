@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Alert;
+use App\Models\Holiday;
 use App\Models\Provider;
 use App\Models\Route;
 use App\Models\RouteStop;
@@ -25,8 +26,8 @@ use Tests\TestCase;
  * SRS F6: "Dispatcher clicks 'Generate trips' to create morning and afternoon trips for every
  * active route for a chosen date; holidays are skipped and duplicate trips are prevented."
  *
- * Holiday skipping is NOT covered here: the SRS does not say where holidays come from and the
- * source is awaiting an owner decision. Synthetic data only; independent of the demo seeder.
+ * Holidays come from each provider's own `holidays` table (owner decision); see HolidayTest for
+ * managing them. Synthetic data only; independent of the demo seeder.
  */
 class TripGenerationTest extends TestCase
 {
@@ -118,6 +119,84 @@ class TripGenerationTest extends TestCase
 
         $this->assertCount(2, $this->generate($this->alpha, self::FRIDAY)['created']);
         $this->assertCount(0, $this->generate($this->alpha, self::MONDAY)['created']);
+    }
+
+    // ---- holidays (per provider) ---------------------------------------------------------------
+
+    public function test_nothing_is_generated_on_the_providers_holiday_and_the_reason_names_it(): void
+    {
+        $this->crew($this->route($this->alpha, 'North Line'), 'north');
+        $this->holiday($this->alpha, self::MONDAY, 'Founders Day');
+
+        $result = $this->generate($this->alpha);
+
+        $this->assertCount(0, $result['created']);
+        $this->assertSame(0, Trip::count());
+        $this->assertStringContainsString('is a holiday (Founders Day)', implode(' ', $result['skipped']));
+    }
+
+    public function test_another_providers_holiday_does_not_stop_generation(): void
+    {
+        $this->crew($this->route($this->alpha, 'Alpha Line'), 'alpha');
+        $this->crew($this->route($this->beta, 'Beta Line'), 'beta');
+        $this->holiday($this->alpha, self::MONDAY, 'Alpha Only');
+
+        $this->assertCount(0, $this->generate($this->alpha)['created']);
+        $this->assertCount(2, $this->generate($this->beta)['created']);
+        $this->assertSame(0, Trip::where('provider_id', $this->alpha->id)->count());
+    }
+
+    public function test_a_holiday_on_another_date_does_not_affect_the_day(): void
+    {
+        $this->crew($this->route($this->alpha, 'North Line'), 'north');
+        $this->holiday($this->alpha, '2026-11-17', 'Tuesday Off');
+
+        $this->assertCount(2, $this->generate($this->alpha)['created']);
+    }
+
+    public function test_repeated_runs_on_a_holiday_stay_empty_and_removing_it_allows_generation(): void
+    {
+        $this->crew($this->route($this->alpha, 'North Line'), 'north');
+        $holiday = $this->holiday($this->alpha, self::MONDAY, 'Founders Day');
+
+        $this->generate($this->alpha);
+        $this->generate($this->alpha);
+        $this->assertSame(0, Trip::count());
+
+        $holiday->delete();
+
+        $this->assertCount(2, $this->generate($this->alpha)['created']);
+        $this->assertCount(0, $this->generate($this->alpha)['created']); // and stays idempotent
+        $this->assertSame(2, Trip::count());
+    }
+
+    public function test_the_generate_button_reports_the_holiday(): void
+    {
+        $this->crew($this->route($this->alpha, 'North Line'), 'north');
+        $this->holiday($this->alpha, self::MONDAY, 'Founders Day');
+        $dispatcher = $this->staff($this->alpha, User::ROLE_DISPATCHER, 'dispatch@test.example');
+
+        $this->actingAs($dispatcher)
+            ->post(route('trips.generate'), ['date' => self::MONDAY])
+            ->assertRedirect(route('trips.index', ['date' => self::MONDAY]))
+            ->assertSessionHas('status', fn ($status) => str_contains($status, '0 trip(s) scheduled'))
+            ->assertSessionHas('details', fn ($details) => collect($details)->contains(
+                fn ($line) => str_contains($line, 'is a holiday (Founders Day)'),
+            ));
+
+        $this->assertSame(0, Trip::count());
+    }
+
+    public function test_the_scheduled_command_also_skips_holidays_for_that_provider_only(): void
+    {
+        $this->crew($this->route($this->alpha, 'Alpha Line'), 'alpha');
+        $this->crew($this->route($this->beta, 'Beta Line'), 'beta');
+        $this->holiday($this->alpha, self::MONDAY, 'Alpha Only');
+
+        $this->artisan('trips:generate', ['--date' => self::MONDAY])->assertSuccessful();
+
+        $this->assertSame(0, Trip::where('provider_id', $this->alpha->id)->count());
+        $this->assertSame(2, Trip::where('provider_id', $this->beta->id)->count());
     }
 
     // ---- duplicates ----------------------------------------------------------------------------
@@ -392,6 +471,11 @@ class TripGenerationTest extends TestCase
     }
 
     // ---- helpers ------------------------------------------------------------------------------------------------------
+
+    private function holiday(Provider $provider, string $date, string $name): Holiday
+    {
+        return Holiday::create(['provider_id' => $provider->id, 'date' => $date, 'name' => $name]);
+    }
 
     private function provider(string $name, bool $active = true): Provider
     {

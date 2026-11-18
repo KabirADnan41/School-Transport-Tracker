@@ -65,3 +65,29 @@ PHP 8.3.36 and Composer 2.11.2 were installed on D: (SHA-256 verified), `compose
 - `php artisan test --filter=TripGenerationTest`: **24 passed (77 assertions)**, including the scheduler-registration test (the reviewer could not confirm it statically; it passes).
 - Full suite: **53 passed, 1 failed**. The existing seeder-based `TripSchedulingTest` and `MonthlyBillingTest` pass. The failure is `Tests\Feature\ExampleTest` (skeleton test expecting 200 on `/`), which fails identically on the F5 branch; `main` redirects `/` to the dashboard. This branch changes no routes or views, so it is pre-existing and was left alone.
 - Executed on SQLite in memory (per `phpunit.xml`). **MySQL 8 behaviour is unverified**, as is real cron execution of the 05:00 schedule.
+
+## 2026-11-18 — F6 holidays: per-provider holiday table (owner-approved design)
+
+Branch `feature/f6-automatic-trip-scheduling`. Closes the "holidays pending" gap above. Owner decision: each provider keeps its own holiday table; no public holidays are hard-coded and no wider calendar feature is built.
+
+### Changes made
+- `database/migrations/2026_11_18_000020_create_holidays_table.php` (new): `holidays(id, provider_id FK cascade, date, name<=120, timestamps)` with `UNIQUE(provider_id, date)`.
+- `app/Models/Holiday.php` (new): `forProvider` scope, `forProviderOn(providerId, date)` lookup (uses `whereDate`, because the `date` cast stores `Y-m-d 00:00:00`).
+- `app/Services/TripService.php`: after the operating-day check, `generateForDate` returns early with a skip reason naming the holiday when the provider has one on that date. Weekday and assignment logic untouched; it still runs for every provider independently, so another provider's holiday never applies.
+- `app/Http/Controllers/HolidayController.php` + `resources/views/holidays/index.blade.php` (new): list / add / remove. Provider always comes from the signed-in user (never from the request); destroy returns 404 for another provider's row; duplicate date gives a `date` validation error, including when a concurrent insert wins (`UniqueConstraintViolationException` caught).
+- `routes/web.php`: three routes inside the existing `role:admin,dispatcher` group. `DashboardController`: Holidays link for both roles.
+- Tests: new `tests/Feature/HolidayTest.php` (12 tests: create, validation, tenant separation, authorization, duplicate and lost-race handling); 6 holiday tests added to `TripGenerationTest` (exclusion, other-provider unaffected, other date unaffected, repeated runs and removal then idempotent regeneration, button message, scheduled command).
+
+### Technical impact and risks
+- New table only; no existing table altered. Existing generation behaviour is unchanged when a provider has no holidays.
+- Who may manage holidays is my interpretation (the SRS is silent): admin and dispatcher, the roles that already generate trips. Flagged for owner confirmation.
+- Existing trips are not cancelled when a holiday is added after generation; only future generation is affected.
+
+### Implementation decisions
+- Table over config/env/hard-coded list: required for per-provider scope and editable without a deploy. Unique `(provider_id, date)` is safe because a provider cannot meaningfully have two holidays on one date.
+- Test harness note: a raw `DB::table` insert stores `2026-12-16`, the model stores `2026-12-16 00:00:00` on SQLite, so the lost-race test inserts the competitor through the model. This is a SQLite storage-format artifact; MySQL `date` columns normalise both.
+
+### Verification (SQLite in-memory only)
+- `php -l` clean on all changed files.
+- `HolidayTest` 12 passed; `TripGenerationTest` 30 passed; full suite 71 passed, 1 failed. The failure is the pre-existing `Tests\Feature\ExampleTest` (`/` redirects 302 to `/dashboard`), identical on `main`.
+- Not verified: MySQL 8 (migration, unique index, error class), browser rendering of the Blade page, real cron run.
