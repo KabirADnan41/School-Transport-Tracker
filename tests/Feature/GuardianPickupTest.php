@@ -332,6 +332,12 @@ class GuardianPickupTest extends TestCase
 
         // ZWJ / ZWNJ stay: they change how Bengali is written.
         $this->assertNotSame(AuthorizedPickup::nameKey("র\u{200D}্যালি"), AuthorizedPickup::nameKey('র্যালি'));
+        $this->assertNotSame(AuthorizedPickup::nameKey("Eid\u{200C}Break"), AuthorizedPickup::nameKey('EidBreak'));
+
+        // An invisible character between a letter and its combining accent must not stop the two from composing.
+        if (class_exists(\Normalizer::class)) {
+            $this->assertSame(AuthorizedPickup::nameKey("Jos\u{00E9}"), AuthorizedPickup::nameKey("Jose\u{200B}\u{0301}"));
+        }
     }
 
     public function test_the_longest_allowed_name_still_fits_the_key_column_after_normalisation(): void

@@ -67,11 +67,13 @@ class AuthorizedPickup extends Model
      */
     public static function nameKey(string $name): string
     {
+        // Strip first: an invisible character between a letter and its combining mark would stop NFC composing them.
+        $name = preg_replace('/[\x{200B}\x{2060}\x{FEFF}\x{00AD}\x{200E}\x{200F}]/u', '', $name) ?? $name;
+
         if (class_exists(\Normalizer::class)) {
             $name = \Normalizer::normalize($name, \Normalizer::FORM_C) ?: $name;
         }
 
-        $name = preg_replace('/[\x{200B}\x{2060}\x{FEFF}\x{00AD}\x{200E}\x{200F}]/u', '', $name) ?? $name;
         $name = mb_strtolower($name, 'UTF-8');
 
         return trim(preg_replace('/[\p{Z}\s]+/u', ' ', $name) ?? $name);

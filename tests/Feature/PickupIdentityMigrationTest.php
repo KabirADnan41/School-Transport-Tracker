@@ -72,11 +72,19 @@ class PickupIdentityMigrationTest extends TestCase
         )->c;
         $this->assertSame('utf8mb4_bin', $collation);
 
+        // The real column must hold the worst-case normalised name (120 characters x up to 3), not just a number in a test.
+        $width = (int) DB::selectOne(
+            'select character_maximum_length w from information_schema.columns where table_schema = database() and table_name = ? and column_name = ?',
+            [self::TABLE, 'name_key'],
+        )->w;
+        $this->assertGreaterThanOrEqual(360, $width);
+        $this->pickup(str_repeat("\u{FB2C}", 120), '01733333333'); // strict mode would reject a too-narrow column
+
         // Names that a *_ci collation would merge are still different people.
         foreach (['José', 'Jose', "রড", "রড\u{09BC}"] as $name) {
             $this->pickup($name, '01711111111');
         }
-        $this->assertSame(4, AuthorizedPickup::count());
+        $this->assertSame(5, AuthorizedPickup::count()); // the four names above plus the long one
     }
 
     public function test_upgrading_existing_rows_backfills_the_name_key_and_then_allows_shared_phones(): void
