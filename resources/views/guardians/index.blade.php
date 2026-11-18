@@ -17,7 +17,8 @@
     @if ($guardians->isEmpty())
         <div class="rounded-xl bg-white p-6 text-gray-600 shadow">No guardians have been added for this provider yet.</div>
     @else
-        <div class="overflow-x-auto rounded-xl bg-white shadow">
+        {{-- relative: the sr-only header text is absolutely positioned and would otherwise escape this scroller and widen the whole page on a phone --}}
+        <div class="relative overflow-x-auto rounded-xl bg-white shadow">
             <table class="min-w-full divide-y divide-gray-200 text-sm">
                 <thead class="bg-gray-50 text-left text-xs font-semibold uppercase tracking-wide text-gray-500">
                     <tr>
