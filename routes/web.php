@@ -8,6 +8,7 @@ use App\Http\Controllers\{
     VehicleController,
     StaffController,
     StudentController,
+    StaffAssignmentController,
     GuardianController,
     AuthorizedPickupController,
     TripController,
@@ -55,9 +56,14 @@ Route::middleware('auth')->group(function () {
         Route::resource('vehicles', VehicleController::class);
     });
 
+    // F3 & F4: Staff assignment, Student enrollment & seat allocation (Admin, Dispatcher)
+    Route::middleware('role:admin,dispatcher')->group(function () {
+        Route::resource('staff', StaffController::class)->except('show');
+        Route::resource('assignments', StaffAssignmentController::class)->except(['index', 'show']);
+        Route::resource('students', StudentController::class)->except('show');
+    });
+
     // Other Transport Setup
-    Route::resource('staff', StaffController::class);
-    Route::resource('students', StudentController::class);
     Route::resource('guardians', GuardianController::class);
     Route::resource('pickups', AuthorizedPickupController::class);
 

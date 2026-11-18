@@ -54,6 +54,28 @@ class Route extends Model
             ->orderByPivot('stop_order');
     }
 
+    /** Seats on the smallest bus assigned to this route, or null when no bus is assigned yet. */
+    public function seatCapacity(): ?int
+    {
+        $capacity = $this->staffAssignments()->active()->with('vehicle')->get()->pluck('vehicle.capacity')->filter()->min();
+
+        return $capacity === null ? null : (int) $capacity;
+    }
+
+    /** Students who occupy a seat: everyone not marked inactive. */
+    public function seatsTaken(): int
+    {
+        return $this->students()->where('status', '!=', Student::STATUS_INACTIVE)->count();
+    }
+
+    /** Room for another student. A route with no bus assigned yet has no known limit. */
+    public function hasAvailableSeats(): bool
+    {
+        $capacity = $this->seatCapacity();
+
+        return $capacity === null || $this->seatsTaken() < $capacity;
+    }
+
     public function nextStopOrder(): int
     {
         return ((int) $this->routeStops()->max('stop_order')) + 1;
