@@ -91,13 +91,27 @@ class HolidayTest extends TestCase
 
     public function test_control_characters_in_a_name_are_rejected(): void
     {
-        foreach (["Line\nBreak", "Tab\tName", "Bell\x07Name", "Nul\0Name", "Carriage\rReturn"] as $name) {
+        $bad = [
+            "Line\nBreak", "Tab\tName", "Bell\x07Name", "Nul\0Name", "Carriage\rReturn",
+            "Del\x7FName", "C1\u{0085}Name", "Sep\u{2028}Name", "Para\u{2029}Name", "Bad\xFFUtf8",
+        ];
+
+        foreach ($bad as $name) {
             $this->actingAs($this->adminA)
                 ->post(route('holidays.store'), ['date' => '2026-12-16', 'name' => $name])
-                ->assertSessionHasErrors('name');
+                ->assertSessionHasErrors(['name' => 'The name must not contain line breaks or other control or invisible separator characters.']);
         }
 
         $this->assertSame(0, Holiday::count());
+    }
+
+    public function test_the_name_rule_itself_does_not_rely_on_input_trimming(): void
+    {
+        // TrimStrings would strip a trailing newline before the rule runs; the rule must still refuse it alone.
+        $rule = ['name' => ['required', 'string', 'max:120', 'regex:/^[^\p{Cc}\p{Zl}\p{Zp}]+\z/u']];
+
+        $this->assertTrue(validator(['name' => "ab\n"], $rule)->fails());
+        $this->assertTrue(validator(['name' => 'ab'], $rule)->passes());
     }
 
     public function test_ordinary_names_including_bengali_and_zero_width_joiners_are_accepted(): void
@@ -110,6 +124,8 @@ class HolidayTest extends TestCase
         }
 
         $this->assertSame(5, Holiday::count());
+        $this->assertContains("র\u{200D}্যালি দিবস", Holiday::pluck('name')->all()); // the joiner survives storage
+        $this->assertContains("Eid\u{200C} Break", Holiday::pluck('name')->all());
     }
 
     public function test_a_field_error_is_tied_to_its_input_for_assistive_technology(): void
@@ -117,17 +133,22 @@ class HolidayTest extends TestCase
         $page = $this->actingAs($this->adminA)->from(route('holidays.index'))->followingRedirects()
             ->post(route('holidays.store'), ['date' => '2026-12-16', 'name' => "Bad\nName"]);
 
-        $page->assertOk()
-            ->assertSee('id="name-error"', false)
-            ->assertSee('aria-describedby="name-error"', false)
-            ->assertSee('aria-invalid="true"', false)
-            ->assertDontSee('date-error', false); // the valid field is not flagged
+        $html = $page->assertOk()->getContent();
+
+        // The attributes must sit on the NAME input itself, not merely appear somewhere on the page.
+        $this->assertMatchesRegularExpression('/<input id="name"[^>]*aria-invalid="true"[^>]*aria-describedby="name-error"/s', $html);
+        $this->assertMatchesRegularExpression('/<p id="name-error"[^>]*>[^<]*control/s', $html);
+        $this->assertDoesNotMatchRegularExpression('/<input id="date"[^>]*aria-(invalid|describedby)/s', $html);
+        $this->assertStringNotContainsString('date-error', $html); // the valid field is not flagged
 
         $this->holiday($this->alpha, '2026-12-17', 'Taken');
         $dupe = $this->actingAs($this->adminA)->from(route('holidays.index'))->followingRedirects()
             ->post(route('holidays.store'), ['date' => '2026-12-17', 'name' => 'Again']);
 
-        $dupe->assertSee('id="date-error"', false)->assertSee('aria-describedby="date-error"', false)->assertDontSee('name-error', false);
+        $html = $dupe->getContent();
+        $this->assertMatchesRegularExpression('/<input id="date"[^>]*aria-invalid="true"[^>]*aria-describedby="date-error"/s', $html);
+        $this->assertMatchesRegularExpression('/<p id="date-error"[^>]*>\s*That date is already a holiday\./s', $html);
+        $this->assertStringNotContainsString('name-error', $html);
     }
 
     public function test_a_clean_form_carries_no_error_markup(): void

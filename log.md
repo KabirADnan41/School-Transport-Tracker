@@ -124,3 +124,16 @@ Branch `feature/f6-automatic-trip-scheduling`. Minimal changes; business rules u
 - RED confirmed: with the app and view changes stashed, the control-character and association tests FAIL; they pass with the changes (the clean-form test is a guard and passes either way).
 - `HolidayTest` 19 passed; full suite 79 passed, 1 failed (pre-existing `ExampleTest`, 302 vs 200, unchanged).
 - Not verified: how a screen reader or browser actually announces the association (no browser run yet).
+
+### F6 a11y / control characters — review round 1 (Sonnet 5.5 xhigh, read-only, commit 72f3c24): PASS WITH SUGGESTIONS
+No BLOCKER/HIGH/MEDIUM. Reviewer rendered the Blade fragment both ways (valid HTML), confirmed id uniqueness, label pairing, that invalid UTF-8 fails closed, and that Cf joiners are rightly allowed.
+
+| # | Sev | Finding | Action |
+|---|-----|---------|--------|
+| 1 | LOW | `$` tolerates one trailing "\n", so the guarantee leaned on TrimStrings | Fixed: `\z` anchor; a validator-level test proves the rule alone rejects "ab\n". |
+| 2 | SUGGESTION | U+2028/U+2029 (Zl/Zp, not Cc) accepted; name is echoed into line-based output | Taken: rule is now `[^\p{Cc}\p{Zl}\p{Zp}]`; message updated; tests added. Zero-width joiners (Cf) still allowed for Bengali. |
+| 3 | LOW | Tests could be tighter | Taken: association asserted on the input element itself (regex on the tag) for both fields, the message text asserted, DEL / C1 / U+2028 / U+2029 / invalid UTF-8 cases added, stored ZWJ/ZWNJ names asserted. |
+| 4 | LOW | Generic message also shown for invalid UTF-8 | No action (fails closed). |
+| 5 | LOW | `flex items-end` form: an errored field grows a line, so inputs sit at different heights | Deferred until a browser run (visual only). |
+
+Verification (SQLite): full suite 80 passed, 1 failed (pre-existing `ExampleTest`).
