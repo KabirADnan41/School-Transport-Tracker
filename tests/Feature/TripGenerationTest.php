@@ -153,19 +153,26 @@ class TripGenerationTest extends TestCase
         $route = $this->route($this->alpha, 'North Line');
         $this->crew($route, 'north');
 
-        // Simulates losing the race: every insert hits the unique key.
+        // Simulates losing the race for the morning trip only: that insert hits the unique key.
         $racing = new class(app(DelayCauseAnalyzer::class), app(NotificationService::class)) extends TripService
         {
             protected function createTrip(int $providerId, StaffAssignment $assignment, CarbonImmutable $date): Trip
             {
-                throw new UniqueConstraintViolationException('testing', 'insert into "trips"', [], new \Exception('UNIQUE constraint failed'));
+                if ($assignment->shift === 'morning') {
+                    throw new UniqueConstraintViolationException('testing', 'insert into "trips"', [], new \Exception('UNIQUE constraint failed'));
+                }
+
+                return parent::createTrip($providerId, $assignment, $date);
             }
         };
 
         $result = $racing->generateDailyTrips($this->alpha->id, CarbonImmutable::parse(self::MONDAY));
 
-        $this->assertCount(0, $result['created']);
-        $this->assertStringContainsString('already scheduled', implode(' ', $result['skipped']));
+        // The collision is reported and does not stop the rest of the run.
+        $this->assertCount(1, $result['created']);
+        $this->assertSame('afternoon', $result['created'][0]->shift);
+        $this->assertStringContainsString('North Line (morning): already scheduled', implode(' ', $result['skipped']));
+        $this->assertSame(1, Trip::count());
     }
 
     // ---- invalid or unavailable resources ---------------------------------------------------------
@@ -289,18 +296,34 @@ class TripGenerationTest extends TestCase
         $this->assertStringContainsString('belongs to another provider', implode(' ', $result['skipped']));
     }
 
+    public function test_an_attendant_from_another_provider_is_refused(): void
+    {
+        $route = $this->route($this->alpha, 'Crewed Line');
+        $assignment = $this->assign($route, $this->vehicle($this->alpha, 'CREW-1'), $this->driver($this->alpha, 'crew@test.example'), 'morning');
+        $assignment->update(['attendant_id' => $this->staff($this->beta, User::ROLE_ATTENDANT, 'foreign-att@test.example')->id]);
+
+        $result = $this->generate($this->alpha);
+
+        $this->assertSame(0, Trip::count());
+        $this->assertStringContainsString('belongs to another provider', implode(' ', $result['skipped']));
+    }
+
     // ---- dispatcher button (HTTP) -------------------------------------------------------------------------
 
     public function test_a_dispatcher_generates_trips_for_their_own_provider_only(): void
     {
         $this->crew($this->route($this->alpha, 'Alpha Line'), 'alpha');
+        $this->route($this->alpha, 'Orphan Line');
         $this->crew($this->route($this->beta, 'Beta Line'), 'beta');
         $dispatcher = $this->staff($this->alpha, User::ROLE_DISPATCHER, 'dispatch@test.example');
 
         $this->actingAs($dispatcher)
             ->post(route('trips.generate'), ['date' => self::MONDAY])
             ->assertRedirect(route('trips.index', ['date' => self::MONDAY]))
-            ->assertSessionHas('status', fn ($status) => str_contains($status, '2 trip(s) scheduled'));
+            ->assertSessionHas('status', fn ($status) => str_contains($status, '2 trip(s) scheduled'))
+            ->assertSessionHas('details', fn ($details) => collect($details)->contains(
+                fn ($line) => str_contains($line, 'Orphan Line (morning): no active staff assignment'),
+            ));
 
         $this->assertSame(2, Trip::where('provider_id', $this->alpha->id)->count());
         $this->assertSame(0, Trip::where('provider_id', $this->beta->id)->count());

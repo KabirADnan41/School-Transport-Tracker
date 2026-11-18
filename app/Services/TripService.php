@@ -50,15 +50,17 @@ class TripService
         $assignments = StaffAssignment::query()
             ->active()
             ->whereHas('route', fn ($q) => $q->where('provider_id', $providerId)->where('is_active', true))
-            ->with(['route.routeStops', 'vehicle', 'driver'])
+            ->with(['route.routeStops', 'vehicle', 'driver', 'attendant'])
             ->orderBy('route_id')
             ->get();
 
         foreach ($assignments as $assignment) {
             $label = "{$assignment->route->name} ({$assignment->shift})";
 
-            if ($assignment->vehicle->provider_id !== $providerId || $assignment->driver?->provider_id !== $providerId) {
-                $result['skipped'][] = "{$label}: the assigned vehicle or driver belongs to another provider.";
+            if ($assignment->vehicle->provider_id !== $providerId
+                || $assignment->driver?->provider_id !== $providerId
+                || ($assignment->attendant !== null && $assignment->attendant->provider_id !== $providerId)) {
+                $result['skipped'][] = "{$label}: the assigned vehicle, driver or attendant belongs to another provider.";
                 continue;
             }
 
@@ -123,7 +125,7 @@ class TripService
         foreach ($routes as $route) {
             foreach (config('transport.shifts') as $shift) {
                 if (! $assigned->has($route->id.'|'.$shift)) {
-                    $reasons[] = "{$route->name} ({$shift}): no active staff assignment, so no trip was created.";
+                    $reasons[] = "{$route->name} ({$shift}): no active staff assignment for this shift, so no trip can be created.";
                 }
             }
         }

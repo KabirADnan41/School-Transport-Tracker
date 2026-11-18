@@ -23,8 +23,8 @@ Newest entries last. Each entry is written before independent review (global CLA
 
 | File | Change |
 |---|---|
-| `app/Services/TripService.php` | (1) active routes with no active assignment for a shift are now listed in `skipped` (`unassignedShiftReasons`); (2) the trip insert catches `UniqueConstraintViolationException` and reports "already scheduled" instead of failing; (3) an assignment whose vehicle or driver belongs to another provider is refused with a reason; (4) `createTrip` changed `private` to `protected` so the race path can be tested |
-| `tests/Feature/TripGenerationTest.php` | New, 23 tests, synthetic data only, independent of the demo seeder |
+| `app/Services/TripService.php` | (1) active routes with no active assignment for a shift are now listed in `skipped` (`unassignedShiftReasons`); (2) the trip insert catches `UniqueConstraintViolationException` and reports "already scheduled" instead of failing; (3) an assignment whose vehicle, driver or attendant belongs to another provider is refused with a reason; (4) `createTrip` changed `private` to `protected` so the race path can be tested |
+| `tests/Feature/TripGenerationTest.php` | New, 24 tests, synthetic data only, independent of the demo seeder |
 
 No migration, route, view or controller change was needed.
 
@@ -42,3 +42,17 @@ The SRS requires holidays to be skipped but does not say where holidays come fro
 - **Not executed.** PHP, Composer and MySQL 8 are not installed on this machine, so neither the suite nor `php -l` ran. No claim of passing tests is made.
 - The race test simulates the unique-key failure by throwing the exception from an overridden `createTrip`; it does not exercise a real concurrent insert.
 - Known untested: MySQL 8 behaviour, real cron execution.
+
+### Review round 1 (Sonnet 5.5 xhigh, read-only): PASS WITH SUGGESTIONS, then corrections
+
+No BLOCKER/HIGH findings. Findings and what was done:
+
+| # | Finding | Action |
+|---|---|---|
+| 1 | LOW: the scheduler test depends on `routes/console.php` being loaded in the test app; cannot be confirmed without running | **Left.** It fails loudly (cannot pass falsely); confirm on the first real run |
+| 2 | LOW: tenant guard checked vehicle and driver but not the attendant that `createTrip` also copies | **Fixed.** Guard now also covers the attendant (eager-loaded); new test |
+| 3 | LOW: race test threw on every insert, so it did not prove the run continues | **Fixed.** Only the morning insert collides; test asserts the afternoon trip is still created and the morning is reported as already scheduled |
+| 4 | LOW: unstaffed message could read wrongly on a re-run | **Fixed.** Now "no active staff assignment for this shift, so no trip can be created." |
+| 5 | SUGGESTION: HTTP test should assert the session `details` | **Done** |
+
+Not addressed: a MySQL deadlock (error 1213) inside the insert is still uncaught (acceptable edge). Verification after corrections: still **not executed** (no PHP). Re-review of the corrective diff requested.
