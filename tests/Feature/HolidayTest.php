@@ -6,6 +6,7 @@ use App\Models\Holiday;
 use App\Models\Provider;
 use App\Models\User;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Foundation\Http\Middleware\TrimStrings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -107,11 +108,14 @@ class HolidayTest extends TestCase
 
     public function test_the_name_rule_itself_does_not_rely_on_input_trimming(): void
     {
-        // TrimStrings would strip a trailing newline before the rule runs; the rule must still refuse it alone.
-        $rule = ['name' => ['required', 'string', 'max:120', 'regex:/^[^\p{Cc}\p{Zl}\p{Zp}]+\z/u']];
+        // TrimStrings would strip a trailing newline before the rule runs; with it off, the controller's own
+        // rule must still refuse the name (a `$` anchor would let "ab\n" through).
+        $this->withoutMiddleware(TrimStrings::class)
+            ->actingAs($this->adminA)
+            ->post(route('holidays.store'), ['date' => '2026-12-16', 'name' => "ab\n"])
+            ->assertSessionHasErrors('name');
 
-        $this->assertTrue(validator(['name' => "ab\n"], $rule)->fails());
-        $this->assertTrue(validator(['name' => 'ab'], $rule)->passes());
+        $this->assertSame(0, Holiday::count());
     }
 
     public function test_ordinary_names_including_bengali_and_zero_width_joiners_are_accepted(): void

@@ -137,3 +137,6 @@ No BLOCKER/HIGH/MEDIUM. Reviewer rendered the Blade fragment both ways (valid HT
 | 5 | LOW | `flex items-end` form: an errored field grows a line, so inputs sit at different heights | Deferred until a browser run (visual only). |
 
 Verification (SQLite): full suite 80 passed, 1 failed (pre-existing `ExampleTest`).
+
+### F6 a11y / control characters — re-review (same reviewer, commit fd73250): PASS WITH SUGGESTIONS
+Regex identical in controller and test; message strings identical; HTML assertions anchored per `<input>` with `[^>]*` so they cannot span tags; invalid UTF-8 reaches the rule over HTTP and fails closed. One LOW test weakness (the "does not rely on trimming" test validated its own copy of the regex): fixed by posting `"ab\n"` through the real route with `TrimStrings` disabled. RED proven by mutation: with the controller anchor changed to `$` the test FAILS; with `\z` it passes. (A first mutation attempt via `sed` silently did not apply and proved nothing; it was redone with an exact edit and verified by `git diff`.) This last test-only change was not re-reviewed separately. Final F6 run (SQLite): 80 passed, 1 failed (pre-existing `ExampleTest`).
