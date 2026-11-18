@@ -50,7 +50,8 @@
             No trips for this date.
         </div>
     @else
-        <div class="overflow-x-auto rounded-xl bg-white shadow">
+        {{-- relative: keeps the sr-only "Open" header text inside this scroller (it widened the whole page to 639px on a phone) --}}
+        <div class="relative overflow-x-auto rounded-xl bg-white shadow">
             <table class="min-w-full divide-y divide-gray-200 text-sm">
                 <thead class="bg-gray-50 text-left text-xs font-semibold uppercase tracking-wide text-gray-500">
                     <tr>

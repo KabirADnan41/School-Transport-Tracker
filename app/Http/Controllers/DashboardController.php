@@ -20,6 +20,7 @@ class DashboardController extends Controller
             ['guardians.index', 'Guardians', 'Link guardians to their children'],
             ['pickups.index', 'Authorised Pickups', 'Approve people guardians nominate to collect children'],
             ['trips.index', 'Trips', 'Daily trip schedule and delays'],
+            ['holidays.index', 'Holidays', 'Days when no trips are generated'],
             ['alerts.index', 'Alerts', 'Delay alerts and their likely causes'],
             ['invoices.index', 'Invoices', 'Monthly transport fee billing'],
             ['dues.index', 'Dues', 'Overdue accounts and suspensions'],
@@ -27,6 +28,7 @@ class DashboardController extends Controller
         ],
         User::ROLE_DISPATCHER => [
             ['trips.index', 'Trips', "Today's trips and live status"],
+            ['holidays.index', 'Holidays', 'Days when no trips are generated'],
             ['alerts.index', 'Alerts', 'Delays and head-count mismatches'],
             ['incidents.index', 'Incidents', 'Reported incidents and resolutions'],
             ['route-changes.index', 'Route Changes', 'Review guardian route-change requests'],
