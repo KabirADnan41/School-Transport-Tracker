@@ -57,7 +57,7 @@
                 @if ($isAdmin)
                     @if ($pickup->canTransitionTo(AuthorizedPickup::STATUS_APPROVED))
                         <form method="POST" action="{{ route('pickups.approve', $pickup) }}">@csrf
-                            <button type="submit" aria-label="Approve {{ $pickup->name }}" class="rounded-lg bg-green-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-green-700">Approve</button>
+                            <button type="submit" aria-label="Approve {{ $pickup->name }}" class="rounded-lg bg-green-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-green-800">Approve</button>
                         </form>
                     @endif
                     @if ($pickup->canTransitionTo(AuthorizedPickup::STATUS_REJECTED))

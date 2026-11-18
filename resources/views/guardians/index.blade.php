@@ -41,7 +41,7 @@
                                 @endforelse
                             </td>
                             <td class="px-4 py-3 text-right">
-                                <a href="{{ route('guardians.edit', $guardian) }}"
+                                <a href="{{ route('guardians.edit', $guardian) }}" aria-label="Link children for {{ $guardian->user->name }}"
                                    class="rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-gray-900 hover:bg-amber-400">
                                     Link children
                                 </a>

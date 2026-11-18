@@ -366,3 +366,15 @@ Branch `feature/sprint1-f5-f6-combined`, built from `origin/main` `e88f0a4` (whi
 - No CI workflows, deployments, environments or Pages exist on the repository (GitHub API); repository webhooks could not be listed (needs the admin scope, not requested).
 - Team-code observation, NOT changed (out of scope): `/staff` (630px) and `/students` (502px) overflow a 390px screen.
 Not verified: real OS scheduler firing; production; physical phone; browsers other than Brave.
+
+### Independent review of the combined diff (fresh Sonnet 5.5 xhigh, read-only) — verdict PASS WITH SUGGESTIONS; corrections
+No BLOCKER or HIGH. The reviewer confirmed: merge clean (each F5/F6-owned file identical to its source branch; `routes/web.php` differs from main only by the HolidayController import, F5's explicit role-protected pickup/guardian routes replacing main's placeholder resources, and the three holiday routes; main's F1–F4 routes byte-identical); no F1–F4 file touched; tenant isolation, upload handling, photo route, migrations and F6 concurrency sound.
+Fixed on this branch (F5 views only; source branches unchanged):
+- LOW: Approve button contrast (white on green-600 ≈ 3.3:1) -> `bg-green-700` (measured 5.02:1 in the browser).
+- LOW: every "Link children" link now has a per-guardian accessible name (`aria-label="Link children for <name>"`).
+- LOW: pickup create form errors are now tied to their inputs (`aria-invalid`, `aria-describedby`, visible inline message); the global alert is unchanged.
+Verified after the fixes: full suite on private MySQL 8.0.46 153 tests / 715 assertions green; F5 browser suite 31/31; new a11y script 3/3.
+Deferred, with reasons (not blockers):
+- LOW: deleting a student (team F4 code, `StudentController::destroy`) cascades `authorized_pickups` rows at the database but leaves the private photo files on disk (retention only, files unreachable). Fix needs a `Student::deleting` listener or a prune command; touches shared app code outside F5/F6, so left for the owner.
+- LOW: a name made only of zero-width characters is accepted; no per-guardian cap on nominations (2 MB each). Behaviour/product decisions, not changed.
+- SUGGESTION: `TripController::generate` (team code) passes a null `provider_id` for a provider-less admin (500; `HolidayController` returns 403); `TripService::createTrip` is `protected` only so a test can simulate the race; `000030`/`000040` could be squashed (never published, optional); `log.md` is force-tracked although `.gitignore` excludes `*.md` (kept: global policy requires a tracked `log.md`).
