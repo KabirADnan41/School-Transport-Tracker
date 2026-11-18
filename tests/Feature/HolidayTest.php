@@ -49,6 +49,17 @@ class HolidayTest extends TestCase
         $this->assertSame(0, Holiday::where('provider_id', $this->beta->id)->count());
     }
 
+    public function test_the_edges_of_the_accepted_year_range_are_allowed(): void
+    {
+        foreach (['2000-01-01', '2099-12-31'] as $date) {
+            $this->actingAs($this->adminA)
+                ->post(route('holidays.store'), ['date' => $date, 'name' => 'Edge'])
+                ->assertSessionHasNoErrors();
+        }
+
+        $this->assertSame(2, Holiday::count());
+    }
+
     public function test_the_provider_comes_from_the_signed_in_user_not_from_the_request(): void
     {
         $this->actingAs($this->adminA)
@@ -101,7 +112,7 @@ class HolidayTest extends TestCase
             'blank name' => [['date' => '2026-12-16', 'name' => '   '], 'name'],
             'year too early' => [['date' => '0999-01-01', 'name' => 'X'], 'date'],
             'year too late' => [['date' => '2100-01-01', 'name' => 'X'], 'date'],
-            'name too long' =>[['date' => '2026-12-16', 'name' => str_repeat('a', 121)], 'name'],
+            'name too long' => [['date' => '2026-12-16', 'name' => str_repeat('a', 121)], 'name'],
         ];
 
         foreach ($cases as $label => [$payload, $field]) {

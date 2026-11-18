@@ -107,3 +107,6 @@ No BLOCKER/HIGH. Tenant isolation, authorization, `whereDate` handling, race han
 | 8 | SUGGESTION | Unused `provider()` relation | Removed. |
 
 Verification after fixes (SQLite): full suite 74 passed, 1 failed (pre-existing `ExampleTest`, 302 vs 200). MySQL 8 and browser still unverified.
+
+### F6 holidays — re-review of corrections (same reviewer, commit 31e876d): PASS WITH SUGGESTIONS
+All fixes confirmed correct; no BLOCKER/HIGH/MEDIUM. Optional suggestions taken: the warning test now also proves a cancelled trip is excluded from the count; the accepted year-range edges (2000-01-01, 2099-12-31) have an acceptance test; a spacing nit fixed. Final run (SQLite): full suite 75 passed, 1 failed (pre-existing `ExampleTest`).

@@ -200,6 +200,14 @@ class TripGenerationTest extends TestCase
             ->assertSessionHas('status', fn ($s) => str_contains($s, '2 trip(s) already scheduled')); // alpha's two, not beta's
 
         $this->assertSame(2, Trip::where('provider_id', $this->alpha->id)->count()); // nothing was cancelled or deleted
+
+        // A cancelled trip is not "already scheduled" and is not counted.
+        Holiday::query()->delete();
+        Trip::where('provider_id', $this->alpha->id)->where('shift', Trip::SHIFT_AFTERNOON)->update(['status' => Trip::STATUS_CANCELLED]);
+
+        $this->actingAs($dispatcher)
+            ->post(route('holidays.store'), ['date' => self::MONDAY, 'name' => 'Late Holiday'])
+            ->assertSessionHas('status', fn ($s) => str_contains($s, '1 trip(s) already scheduled'));
     }
 
     public function test_the_scheduled_command_also_skips_holidays_for_that_provider_only(): void
