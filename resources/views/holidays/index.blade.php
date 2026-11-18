@@ -8,7 +8,7 @@
         <p class="text-sm text-gray-600">No trips are generated on these dates. They apply only to your own transport service.</p>
     </div>
 
-    <form method="POST" action="{{ route('holidays.store') }}" class="flex flex-wrap items-end gap-3 rounded-xl bg-white p-4 shadow">
+    <form method="POST" action="{{ route('holidays.store') }}" class="flex flex-wrap items-start gap-3 rounded-xl bg-white p-4 shadow">
         @csrf
         <div>
             <label for="date" class="block text-sm font-medium">Date</label>
@@ -28,13 +28,15 @@
                 <p id="name-error" class="mt-1 text-xs text-red-700">{{ $message }}</p>
             @enderror
         </div>
-        <button type="submit" class="rounded-lg bg-amber-500 px-4 py-2 text-sm font-semibold text-gray-900 hover:bg-amber-400">Add holiday</button>
+        {{-- items-start keeps the inputs level when only one field shows an error line; sm:mt-6 = label height, so the button lines up with them --}}
+        <button type="submit" class="rounded-lg bg-amber-500 px-4 py-2 text-sm font-semibold text-gray-900 hover:bg-amber-400 sm:mt-6">Add holiday</button>
     </form>
 
     @if ($holidays->isEmpty())
         <div class="rounded-xl bg-white p-6 text-gray-600 shadow">No holidays have been added yet.</div>
     @else
-        <div class="overflow-x-auto rounded-xl bg-white shadow">
+        {{-- relative: the sr-only header text is absolutely positioned and would otherwise escape this scroller and widen the page on a phone --}}
+        <div class="relative overflow-x-auto rounded-xl bg-white shadow">
             <table class="min-w-full divide-y divide-gray-200 text-sm">
                 <thead class="bg-gray-50 text-left text-xs font-semibold uppercase tracking-wide text-gray-500">
                     <tr>
