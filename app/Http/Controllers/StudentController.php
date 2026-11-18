@@ -2,12 +2,126 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Route;
+use App\Models\Student;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
+use Illuminate\View\View;
 
 class StudentController extends Controller
 {
-    public function index()
+    public function index(Request $request): View
     {
-        //
+        $providerId = $request->user()->provider_id;
+        $routeId = $request->integer('route_id') ?: null;
+        $search = trim((string) $request->query('q'));
+
+        $students = Student::query()
+            ->where('provider_id', $providerId)
+            ->when($routeId, fn ($q) => $q->where('route_id', $routeId))
+            ->when($search !== '', fn ($q) => $q->where('name', 'like', '%'.$search.'%'))
+            ->with(['route', 'stop'])
+            ->orderBy('name')
+            ->get();
+
+        return view('students.index', [
+            'students' => $students,
+            'routes' => Route::query()->where('provider_id', $providerId)->orderBy('name')->get(),
+            'routeId' => $routeId,
+            'search' => $search,
+        ]);
+    }
+
+    public function create(Request $request): View
+    {
+        return view('students.create', $this->formData($request, new Student(['status' => Student::STATUS_ACTIVE])));
+    }
+
+    public function store(Request $request): RedirectResponse
+    {
+        $data = $this->validated($request);
+
+        if ($error = $this->seatError($data['route_id'] ?? null)) {
+            return back()->withErrors(['route_id' => $error])->withInput();
+        }
+
+        $student = Student::create($data + ['provider_id' => $request->user()->provider_id]);
+
+        return redirect()->route('students.index')->with('status', "{$student->name} enrolled.");
+    }
+
+    public function edit(Request $request, Student $student): View
+    {
+        $this->ownedBy($student, $request);
+
+        return view('students.edit', $this->formData($request, $student));
+    }
+
+    public function update(Request $request, Student $student): RedirectResponse
+    {
+        $this->ownedBy($student, $request);
+        $data = $this->validated($request);
+
+        $routeChanged = ($data['route_id'] ?? null) !== $student->route_id;
+
+        if ($routeChanged && ($error = $this->seatError($data['route_id'] ?? null))) {
+            return back()->withErrors(['route_id' => $error])->withInput();
+        }
+
+        $student->update($data);
+
+        return redirect()->route('students.index')->with('status', "{$student->name} updated.");
+    }
+
+    public function destroy(Request $request, Student $student): RedirectResponse
+    {
+        $this->ownedBy($student, $request);
+
+        if ($student->invoices()->exists()) {
+            return back()->withErrors(['student' => "{$student->name} has billing history, so they cannot be deleted. Set their status to inactive instead."]);
+        }
+
+        $student->delete();
+
+        return redirect()->route('students.index')->with('status', "{$student->name} deleted.");
+    }
+
+    /** @return array<string, mixed> */
+    private function validated(Request $request): array
+    {
+        $providerId = $request->user()->provider_id;
+        $routeId = $request->integer('route_id') ?: null;
+
+        // An empty select means "not assigned": read it as null before validating.
+        $request->merge(['route_id' => $routeId, 'stop_id' => $request->integer('stop_id') ?: null]);
+
+        return $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+            'grade' => ['nullable', 'string', 'max:20'],
+            'status' => ['required', Rule::in([Student::STATUS_ACTIVE, Student::STATUS_SUSPENDED, Student::STATUS_INACTIVE])],
+            'route_id' => ['nullable', 'integer', Rule::exists('routes', 'id')->where('provider_id', $providerId)],
+            // A stop is only valid when it is on the chosen route.
+            'stop_id' => ['nullable', 'integer', 'required_with:route_id', Rule::exists('route_stops', 'stop_id')->where('route_id', $routeId)],
+        ]);
+    }
+
+    private function seatError(?int $routeId): ?string
+    {
+        $route = $routeId ? Route::find($routeId) : null;
+
+        return $route && ! $route->hasAvailableSeats()
+            ? "{$route->name} is full ({$route->seatCapacity()} seats). Assign a larger bus or choose another route."
+            : null;
+    }
+
+    private function formData(Request $request, Student $student): array
+    {
+        $providerId = $request->user()->provider_id;
+
+        return [
+            'student' => $student,
+            'routes' => Route::query()->where('provider_id', $providerId)->with('routeStops.stop')->orderBy('name')->get(),
+        ];
     }
 }

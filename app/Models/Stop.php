@@ -31,9 +31,20 @@ class Stop extends Model
         return $this->hasMany(RouteStop::class);
     }
 
-    /** A stop can only be deleted once no route uses it. */
+    public function students(): HasMany
+    {
+        return $this->hasMany(Student::class);
+    }
+
+    /** A stop with students assigned cannot be deleted. */
+    public function hasAssignedStudents(): bool
+    {
+        return $this->students()->exists();
+    }
+
+    /** A stop can only be deleted once no route uses it and no students are assigned. */
     public function canBeDeleted(): bool
     {
-        return ! $this->routeStops()->exists();
+        return ! $this->hasAssignedStudents() && ! $this->routeStops()->exists();
     }
 }
