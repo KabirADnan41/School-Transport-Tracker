@@ -13,12 +13,20 @@
         <div>
             <label for="date" class="block text-sm font-medium">Date</label>
             <input id="date" name="date" type="date" required value="{{ old('date') }}"
+                   @error('date') aria-invalid="true" aria-describedby="date-error" @enderror
                    class="mt-1 rounded-lg border border-gray-300 px-3 py-2 text-sm">
+            @error('date')
+                <p id="date-error" class="mt-1 text-xs text-red-700">{{ $message }}</p>
+            @enderror
         </div>
         <div class="min-w-[12rem] flex-1">
             <label for="name" class="block text-sm font-medium">Name</label>
             <input id="name" name="name" type="text" required maxlength="120" value="{{ old('name') }}"
+                   @error('name') aria-invalid="true" aria-describedby="name-error" @enderror
                    class="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2 text-sm">
+            @error('name')
+                <p id="name-error" class="mt-1 text-xs text-red-700">{{ $message }}</p>
+            @enderror
         </div>
         <button type="submit" class="rounded-lg bg-amber-500 px-4 py-2 text-sm font-semibold text-gray-900 hover:bg-amber-400">Add holiday</button>
     </form>

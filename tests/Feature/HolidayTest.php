@@ -89,6 +89,53 @@ class HolidayTest extends TestCase
             ->assertOk()->assertDontSee('<script>alert(1)</script>', false)->assertSee('&lt;script&gt;', false);
     }
 
+    public function test_control_characters_in_a_name_are_rejected(): void
+    {
+        foreach (["Line\nBreak", "Tab\tName", "Bell\x07Name", "Nul\0Name", "Carriage\rReturn"] as $name) {
+            $this->actingAs($this->adminA)
+                ->post(route('holidays.store'), ['date' => '2026-12-16', 'name' => $name])
+                ->assertSessionHasErrors('name');
+        }
+
+        $this->assertSame(0, Holiday::count());
+    }
+
+    public function test_ordinary_names_including_bengali_and_zero_width_joiners_are_accepted(): void
+    {
+        // U+200D / U+200C are format characters Bengali needs; only true control characters are refused.
+        foreach (['Victory Day', 'বিজয় দিবস', "র\u{200D}্যালি দিবস", "Eid\u{200C} Break", "St. Mary's (Closed) – 2026"] as $i => $name) {
+            $this->actingAs($this->adminA)
+                ->post(route('holidays.store'), ['date' => sprintf('2026-12-%02d', 10 + $i), 'name' => $name])
+                ->assertSessionHasNoErrors();
+        }
+
+        $this->assertSame(5, Holiday::count());
+    }
+
+    public function test_a_field_error_is_tied_to_its_input_for_assistive_technology(): void
+    {
+        $page = $this->actingAs($this->adminA)->from(route('holidays.index'))->followingRedirects()
+            ->post(route('holidays.store'), ['date' => '2026-12-16', 'name' => "Bad\nName"]);
+
+        $page->assertOk()
+            ->assertSee('id="name-error"', false)
+            ->assertSee('aria-describedby="name-error"', false)
+            ->assertSee('aria-invalid="true"', false)
+            ->assertDontSee('date-error', false); // the valid field is not flagged
+
+        $this->holiday($this->alpha, '2026-12-17', 'Taken');
+        $dupe = $this->actingAs($this->adminA)->from(route('holidays.index'))->followingRedirects()
+            ->post(route('holidays.store'), ['date' => '2026-12-17', 'name' => 'Again']);
+
+        $dupe->assertSee('id="date-error"', false)->assertSee('aria-describedby="date-error"', false)->assertDontSee('name-error', false);
+    }
+
+    public function test_a_clean_form_carries_no_error_markup(): void
+    {
+        $this->actingAs($this->adminA)->get(route('holidays.index'))
+            ->assertOk()->assertDontSee('aria-invalid', false)->assertDontSee('-error"', false);
+    }
+
     public function test_a_staff_account_with_no_provider_is_refused(): void
     {
         $orphan = User::create([

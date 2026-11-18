@@ -110,3 +110,17 @@ Verification after fixes (SQLite): full suite 74 passed, 1 failed (pre-existing 
 
 ### F6 holidays — re-review of corrections (same reviewer, commit 31e876d): PASS WITH SUGGESTIONS
 All fixes confirmed correct; no BLOCKER/HIGH/MEDIUM. Optional suggestions taken: the warning test now also proves a cancelled trip is excluded from the count; the accepted year-range edges (2000-01-01, 2099-12-31) have an acceptance test; a spacing nit fixed. Final run (SQLite): full suite 75 passed, 1 failed (pre-existing `ExampleTest`).
+
+## 2026-11-18 — F6 holidays: accessibility and control-character handling (deferred review items 5 and 7)
+
+Branch `feature/f6-automatic-trip-scheduling`. Minimal changes; business rules untouched.
+
+### Changes made
+- `resources/views/holidays/index.blade.php`: each field's error is now shown next to its input (`<p id="date-error">` / `id="name-error"`), and the input gets `aria-invalid="true"` and `aria-describedby` pointing at it only when that field has an error. The global alert summary in the layout is unchanged.
+- `app/Http/Controllers/HolidayController.php`: the name must match `/^[^\p{Cc}]+$/u`, i.e. no control characters (line breaks, tabs, NUL, bell, carriage return), with a plain-language message. Only `\p{Cc}` is refused on purpose: zero-width joiner/non-joiner (format characters) are still accepted because Bengali text needs them.
+- `tests/Feature/HolidayTest.php`: +4 tests — control characters rejected (5 variants); ordinary, Bengali and ZWJ/ZWNJ names accepted; a field error is tied to its own input (and the other field is not flagged), for both a name error and the duplicate-date error; a clean form carries no error markup.
+
+### Verification (SQLite)
+- RED confirmed: with the app and view changes stashed, the control-character and association tests FAIL; they pass with the changes (the clean-form test is a guard and passes either way).
+- `HolidayTest` 19 passed; full suite per the line above this entry's commit. Baseline `ExampleTest` unchanged.
+- Not verified: how a screen reader or browser actually announces the association (no browser run yet).

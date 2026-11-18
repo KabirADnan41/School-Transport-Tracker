@@ -33,7 +33,11 @@ class HolidayController extends Controller
 
         $data = $request->validate([
             'date' => ['required', 'date_format:Y-m-d', 'after_or_equal:2000-01-01', 'before:2100-01-01'],
-            'name' => ['required', 'string', 'max:120'], // TrimStrings middleware already trims it
+            // \p{Cc} = control characters (newlines, tabs, NUL). Format characters such as the zero-width
+            // joiners that Bengali text needs are deliberately still allowed.
+            'name' => ['required', 'string', 'max:120', 'regex:/^[^\p{Cc}]+$/u'], // TrimStrings already trims it
+        ], [
+            'name.regex' => 'The name must not contain line breaks or other control characters.',
         ]);
 
         $duplicate = ValidationException::withMessages(['date' => 'That date is already a holiday.']);
