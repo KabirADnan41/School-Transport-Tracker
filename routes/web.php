@@ -63,9 +63,23 @@ Route::middleware('auth')->group(function () {
         Route::resource('students', StudentController::class)->except('show');
     });
 
-    // Other Transport Setup
-    Route::resource('guardians', GuardianController::class);
-    Route::resource('pickups', AuthorizedPickupController::class);
+    // F5: guardian linking (admin) and authorised pickups (guardian nominates, admin approves)
+    Route::middleware('role:admin')->group(function () {
+        Route::get('guardians', [GuardianController::class, 'index'])->name('guardians.index');
+        Route::get('guardians/{guardian}/edit', [GuardianController::class, 'edit'])->name('guardians.edit');
+        Route::put('guardians/{guardian}/students', [GuardianController::class, 'updateStudents'])->name('guardians.students.update');
+        Route::post('pickups/{pickup}/approve', [AuthorizedPickupController::class, 'approve'])->name('pickups.approve');
+        Route::post('pickups/{pickup}/reject', [AuthorizedPickupController::class, 'reject'])->name('pickups.reject');
+    });
+    Route::middleware('role:guardian')->group(function () {
+        Route::get('pickups/create', [AuthorizedPickupController::class, 'create'])->name('pickups.create');
+        Route::post('pickups', [AuthorizedPickupController::class, 'store'])->name('pickups.store');
+        Route::delete('pickups/{pickup}', [AuthorizedPickupController::class, 'destroy'])->name('pickups.destroy');
+    });
+    Route::middleware('role:admin,guardian')->group(function () {
+        Route::get('pickups', [AuthorizedPickupController::class, 'index'])->name('pickups.index');
+        Route::get('pickups/{pickup}/photo', [AuthorizedPickupController::class, 'photo'])->name('pickups.photo');
+    });
 
     // R2-R4: Trips, Checklists, Live Tracking & Alerts
     Route::resource('trips', TripController::class)->only(['index', 'show']);
