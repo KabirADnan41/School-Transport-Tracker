@@ -171,3 +171,6 @@ Verdict: PASS WITH SUGGESTIONS. Findings and what was done:
 - LOW (done): the earlier entry above says "SQLite full suite unchanged (see the line below this entry's commit)"; that line did not exist. The actual result is recorded here: before this correction the F6 SQLite suite was 81 tests, 80 passed, 1 failed (the stale `ExampleTest`, fixed on `test/example-test-root-redirect`), run on the committed view fixes.
 - Optional, not applied: `border border-transparent` on the button to make it 38px like the inputs (2px bottom mismatch); the same latent `sr-only`-in-non-relative-scroller pattern exists in `invoices/dues.blade.php`, `invoices/index.blade.php` and `trips/show.blade.php`, none touched by F6 — reported to the owner, not fixed here.
 - No test asserts on these classes; layout is covered only by the browser measurements, not by PHPUnit.
+
+### Correction to the MySQL test count — 2026-11-18
+The entry above says 80 tests / 79 passed on MySQL; that figure was taken before the final test additions. Re-run on the final code (HEAD of the view-fix commit) against the private MySQL 8.0.46 (identity guard OK, database `stt_scratch`): 81 tests, 80 passed, 1 failed — only the stale `ExampleTest` (fixed on `test/example-test-root-redirect`). The SQLite run gives the same 81/80/1. The re-review of the alignment correction returned PASS.
