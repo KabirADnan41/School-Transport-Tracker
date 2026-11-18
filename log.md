@@ -122,5 +122,5 @@ Branch `feature/f6-automatic-trip-scheduling`. Minimal changes; business rules u
 
 ### Verification (SQLite)
 - RED confirmed: with the app and view changes stashed, the control-character and association tests FAIL; they pass with the changes (the clean-form test is a guard and passes either way).
-- `HolidayTest` 19 passed; full suite per the line above this entry's commit. Baseline `ExampleTest` unchanged.
+- `HolidayTest` 19 passed; full suite 79 passed, 1 failed (pre-existing `ExampleTest`, 302 vs 200, unchanged).
 - Not verified: how a screen reader or browser actually announces the association (no browser run yet).
