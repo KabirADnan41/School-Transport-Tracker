@@ -396,6 +396,7 @@ class GuardianPickupTest extends TestCase
     public function test_the_photo_requires_sign_in(): void
     {
         $pickup = $this->nominate($this->guardianA1, $this->childA1);
+        $this->app['auth']->forgetGuards(); // nominate() acted as the guardian; this request is a guest
 
         $this->get(route('pickups.photo', $pickup))->assertRedirect(route('login'));
     }
@@ -491,6 +492,9 @@ class GuardianPickupTest extends TestCase
         $this->actingAs($guardian->user)
             ->post(route('pickups.store'), $this->payload($student, $overrides))
             ->assertRedirect(route('pickups.index'));
+
+        // Drop the "was added" flash so it cannot leak into the next page a test renders.
+        $this->flushSession();
 
         return AuthorizedPickup::query()
             ->where('guardian_id', $guardian->id)

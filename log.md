@@ -64,3 +64,13 @@ Reviewer found no BLOCKER/HIGH application defects. Findings and what was done:
 | 8 | SUGGESTION: missing tests | **Partly done.** Added guardian-without-profile test. Admin with null provider and concurrent approve not tested |
 
 Verification after corrections: still **not executed** (no PHP). Re-review of the corrective diff requested.
+
+### Test execution (added after the toolchain was set up on D:)
+
+PHP 8.3.36 and Composer 2.11.2 were installed on D: (SHA-256 verified), `composer install` run from `composer.lock`. Local `.env` is untracked.
+
+- `php -l` on every changed PHP file: no syntax errors.
+- `php artisan test --filter=GuardianPickupTest`: first run **31 passed, 2 failed**; both failures were test-harness artifacts (a flash message leaking from the `nominate()` helper into the next page, and a "guest" test still acting as the guardian). Fixed in the tests only (`flushSession()`, `forgetGuards()`); no application change.
+- After the fix: **33 passed (191 assertions)**.
+- Full suite: **62 passed, 1 failed**. The failure is `Tests\Feature\ExampleTest` (skeleton test expecting 200 on `/`); `main` redirects `/` to the dashboard, unrelated to F5 and not modified here.
+- Executed on SQLite in memory (per `phpunit.xml`). **MySQL 8 behaviour is still unverified** (e.g. `lockForUpdate`, `CASE` ordering).
