@@ -94,11 +94,11 @@ class GuardianPickupService
         }
 
         // Formatting differences ("017-1111-1111" vs "01711111111") must not defeat the duplicate check.
-        $digits = $this->digitsOf($data['phone']);
+        $digits = AuthorizedPickup::digitsOf($data['phone']);
         $alreadyListed = $guardian->authorizedPickups()
             ->where('student_id', $student->id)
             ->pluck('phone')
-            ->contains(fn (string $phone) => $this->digitsOf($phone) === $digits);
+            ->contains(fn (string $phone) => AuthorizedPickup::digitsOf($phone) === $digits);
 
         if ($alreadyListed) {
             throw ValidationException::withMessages(['phone' => self::DUPLICATE_PHONE]);
@@ -160,11 +160,6 @@ class GuardianPickupService
 
             return $locked;
         });
-    }
-
-    private function digitsOf(string $phone): string
-    {
-        return (string) preg_replace('/\D+/', '', $phone);
     }
 
     /** @param  list<string>  $paths */

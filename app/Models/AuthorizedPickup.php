@@ -31,12 +31,22 @@ class AuthorizedPickup extends Model
         'approval_status',
     ];
 
-    /** phone_digits is derived, never supplied: it backs the unique (guardian, child, person) key. */
+    /**
+     * phone_digits is derived, never supplied: it backs the unique (guardian, child, person) key.
+     * It is set by the saving hook, so writes that skip model events (raw insert(), query-builder
+     * update() of phone, saveQuietly) would leave it empty or stale; always write through the model.
+     */
     protected static function booted(): void
     {
         static::saving(function (self $pickup) {
-            $pickup->phone_digits = preg_replace('/\D+/', '', (string) $pickup->phone);
+            $pickup->phone_digits = self::digitsOf((string) $pickup->phone);
         });
+    }
+
+    /** The one definition of "same phone number" shared by the duplicate pre-check and the unique key. */
+    public static function digitsOf(string $phone): string
+    {
+        return (string) preg_replace('/\D+/', '', $phone);
     }
 
     public function guardian(): BelongsTo

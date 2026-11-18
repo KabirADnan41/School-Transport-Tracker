@@ -99,3 +99,17 @@ The SRS lists name, relation, phone and photo as the nomination fields and says 
 - `php -l` clean. `GuardianPickupTest` 38 passed. Full suite 67 passed, 1 failed: the pre-existing `ExampleTest` (302 vs 200), unrelated.
 - Migration exercised by hand on an isolated scratch SQLite file (not a shared DB): aborts with duplicates present and leaves the schema untouched; succeeds after cleanup and backfills digits; rolls back and re-migrates.
 - Not verified: MySQL 8 (index creation, `UniqueConstraintViolationException` mapping), browser behaviour of a real double-click.
+
+### F5 hardening — review round 1 (Sonnet 5.5 xhigh, read-only, commit 37b106e): PASS WITH SUGGESTIONS
+No BLOCKER/HIGH. Reviewer confirmed: the race is real; the key matches the existing service rule; no other write path bypasses the model hook (no factory/seeder/raw writes); catch ordering and photo cleanup are correct; the lost-race test cannot pass falsely.
+
+| # | Sev | Finding | Action |
+|---|-----|---------|--------|
+| 1 | MEDIUM (owner decision) | Two different people sharing one phone cannot both be listed by one guardian for one child; rejected rows hold the key until removed | Not changed (pre-existing service rule; adding name to the key would reopen the duplicate path). Surfaced to owner. |
+| 2 | LOW | `down()` may fail on MySQL (guardian_id FK index) | Fixed: `down()` adds a plain `guardian_id` index only if none exists, then drops the unique key. A second rollback cycle initially FAILED on SQLite (index already present); the `hasIndex` guard fixed it and 3 migrate/rollback cycles now pass on scratch SQLite. Unverified on MySQL 8. |
+| 3 | LOW | Key depends on the model hook; `default('')` | Documented in the model; always write through the model. Default kept (needed to add a NOT NULL column to existing rows). |
+| 4 | LOW | Migration loads whole table; abort message gives only a count | Fixed: `cursor()` streaming; message lists up to 20 offending ids (`#2 (duplicates #1)`). |
+| 5 | LOW | No automated migration test | Deferred: verified by hand on scratch SQLite only (abort, backfill, rollback cycles). |
+| 6 | SUGGESTION | Digit regex duplicated | Fixed: `AuthorizedPickup::digitsOf()` is shared by the hook and the service pre-check (the migration stays self-contained on purpose). |
+
+Verification after fixes (SQLite): `php -l` clean; full suite 67 passed, 1 failed (pre-existing `ExampleTest`).

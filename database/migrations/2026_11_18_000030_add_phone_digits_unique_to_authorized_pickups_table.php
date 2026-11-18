@@ -20,22 +20,25 @@ return new class extends Migration
     public function up(): void
     {
         $digitsById = [];
-        $seen = [];
-        $duplicates = 0;
+        $firstId = [];
+        $duplicateIds = [];
 
-        foreach (DB::table('authorized_pickups')->orderBy('id')->get(['id', 'guardian_id', 'student_id', 'phone']) as $row) {
+        // cursor() streams rows; only id => digits is kept in memory.
+        foreach (DB::table('authorized_pickups')->orderBy('id')->cursor() as $row) {
             $digits = preg_replace('/\D+/', '', $row->phone);
             $digitsById[$row->id] = $digits;
 
             $key = "{$row->guardian_id}|{$row->student_id}|{$digits}";
-            if (isset($seen[$key])) {
-                $duplicates++;
+            if (isset($firstId[$key])) {
+                $duplicateIds[] = "#{$row->id} (duplicates #{$firstId[$key]})";
+            } else {
+                $firstId[$key] = $row->id;
             }
-            $seen[$key] = true;
         }
 
-        if ($duplicates > 0) {
-            throw new RuntimeException("{$duplicates} duplicate pickup nomination(s) exist (same guardian, child and phone number). Resolve them manually, then re-run this migration. Nothing was changed.");
+        if ($duplicateIds !== []) {
+            $shown = implode(', ', array_slice($duplicateIds, 0, 20));
+            throw new RuntimeException(count($duplicateIds).' duplicate pickup nomination(s) exist (same guardian, child and phone number): '.$shown.'. Resolve them manually, then re-run this migration. Nothing was changed.');
         }
 
         if (! Schema::hasColumn('authorized_pickups', 'phone_digits')) {
@@ -55,6 +58,15 @@ return new class extends Migration
 
     public function down(): void
     {
+        // MySQL may have dropped guardian_id's foreign-key index once the unique key covered it. Add a plain
+        // index first and keep it, so the foreign key always has a supporting index while the unique key goes
+        // (a harmless extra index on engines that kept the original one). Unverified on MySQL 8.
+        if (! Schema::hasIndex('authorized_pickups', ['guardian_id'])) {
+            Schema::table('authorized_pickups', function (Blueprint $table) {
+                $table->index('guardian_id');
+            });
+        }
+
         Schema::table('authorized_pickups', function (Blueprint $table) {
             $table->dropUnique('authorized_pickups_person_unique');
         });
