@@ -2,18 +2,22 @@
 
 namespace Tests\Feature;
 
-// use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 class ExampleTest extends TestCase
 {
     /**
-     * A basic test example.
+     * `/` is not a page of its own: routes/web.php redirects it to the dashboard,
+     * which then sends guests to the sign-in page.
      */
-    public function test_the_application_returns_a_successful_response(): void
+    public function test_the_root_url_redirects_to_the_dashboard(): void
     {
-        $response = $this->get('/');
+        $this->get('/')->assertRedirect('/dashboard');
+    }
 
-        $response->assertStatus(200);
+    public function test_a_guest_who_follows_the_root_redirect_ends_up_at_sign_in(): void
+    {
+        $this->get('/dashboard')->assertRedirect(route('login'));
+        $this->get(route('login'))->assertOk();
     }
 }
