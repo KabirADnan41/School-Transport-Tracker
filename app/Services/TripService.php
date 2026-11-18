@@ -3,6 +3,8 @@
 namespace App\Services;
 
 use App\Models\Alert;
+use App\Models\Holiday;
+use App\Models\Route;
 use App\Models\StaffAssignment;
 use App\Models\Student;
 use App\Models\Trip;
@@ -10,6 +12,8 @@ use App\Models\TripStop;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use DomainException;
+use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 class TripService
@@ -27,7 +31,10 @@ class TripService
 
     /**
      * Create the day's trips from every active staff assignment of the provider.
-     * Safe to run more than once: trips that already exist are skipped.
+     * Nothing is created on a non-operating weekday or on one of the provider's holidays.
+     * Safe to run more than once: trips that already exist are skipped, and a run
+     * racing another one is absorbed by the (route, date, shift) unique key.
+     * Every active route and shift that gets no trip is explained in `skipped`.
      *
      * @return array{created: list<Trip>, skipped: list<string>}
      */
@@ -42,15 +49,29 @@ class TripService
             return $result;
         }
 
+        // Each provider keeps its own holiday calendar; another provider's holidays never apply.
+        if ($holiday = Holiday::forProviderOn($providerId, $date)) {
+            $result['skipped'][] = "{$date->format('l, j M Y')} is a holiday ({$holiday->name}); no trips were generated.";
+
+            return $result;
+        }
+
         $assignments = StaffAssignment::query()
             ->active()
             ->whereHas('route', fn ($q) => $q->where('provider_id', $providerId)->where('is_active', true))
-            ->with(['route.routeStops', 'vehicle', 'driver'])
+            ->with(['route.routeStops', 'vehicle', 'driver', 'attendant'])
             ->orderBy('route_id')
             ->get();
 
         foreach ($assignments as $assignment) {
             $label = "{$assignment->route->name} ({$assignment->shift})";
+
+            if ($assignment->vehicle->provider_id !== $providerId
+                || $assignment->driver?->provider_id !== $providerId
+                || ($assignment->attendant !== null && $assignment->attendant->provider_id !== $providerId)) {
+                $result['skipped'][] = "{$label}: the assigned vehicle, driver or attendant belongs to another provider.";
+                continue;
+            }
 
             $exists = Trip::query()
                 ->where('route_id', $assignment->route_id)
@@ -79,10 +100,46 @@ class TripService
                 continue;
             }
 
-            $result['created'][] = DB::transaction(fn () => $this->createTrip($providerId, $assignment, $date));
+            try {
+                $result['created'][] = DB::transaction(fn () => $this->createTrip($providerId, $assignment, $date));
+            } catch (UniqueConstraintViolationException) {
+                // A concurrent run inserted this route/date/shift after our check; its trip stands.
+                $result['skipped'][] = "{$label}: already scheduled.";
+            }
         }
 
+        array_push($result['skipped'], ...$this->unassignedShiftReasons($providerId, $assignments));
+
         return $result;
+    }
+
+    /**
+     * Active routes with no active staff assignment for a shift cannot get a trip;
+     * say so instead of silently producing nothing.
+     *
+     * @param  Collection<int, StaffAssignment>  $assignments  the provider's active assignments
+     * @return list<string>
+     */
+    private function unassignedShiftReasons(int $providerId, Collection $assignments): array
+    {
+        $assigned = $assignments->mapWithKeys(fn (StaffAssignment $a) => [$a->route_id.'|'.$a->shift => true]);
+        $reasons = [];
+
+        $routes = Route::query()
+            ->where('provider_id', $providerId)
+            ->where('is_active', true)
+            ->orderBy('name')
+            ->get();
+
+        foreach ($routes as $route) {
+            foreach (config('transport.shifts') as $shift) {
+                if (! $assigned->has($route->id.'|'.$shift)) {
+                    $reasons[] = "{$route->name} ({$shift}): no active staff assignment for this shift, so no trip can be created.";
+                }
+            }
+        }
+
+        return $reasons;
     }
 
     public function startTrip(Trip $trip, ?CarbonInterface $at = null): void
@@ -180,7 +237,7 @@ class TripService
         return $count;
     }
 
-    private function createTrip(int $providerId, StaffAssignment $assignment, CarbonImmutable $date): Trip
+    protected function createTrip(int $providerId, StaffAssignment $assignment, CarbonImmutable $date): Trip
     {
         $trip = Trip::create([
             'provider_id' => $providerId,
