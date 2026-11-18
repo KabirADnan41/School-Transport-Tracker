@@ -23,7 +23,7 @@ class GuardianPickupService
 {
     public const PHOTO_DISK = 'local';
 
-    private const DUPLICATE_PHONE = 'A person with that phone number is already listed for this child.';
+    private const DUPLICATE_PERSON = 'A person with that name and phone number is already listed for this child.';
 
     /**
      * Make the guardian's linked students exactly $studentIds. Students from another
@@ -93,15 +93,18 @@ class GuardianPickupService
             throw ValidationException::withMessages(['student_id' => 'Choose one of your own children.']);
         }
 
-        // Formatting differences ("017-1111-1111" vs "01711111111") must not defeat the duplicate check.
-        $digits = AuthorizedPickup::digitsOf($data['phone']);
+        // A person is identified by normalised name AND phone, so formatting or case differences ("017-1111-1111"
+        // vs "01711111111", "Rahim  Uddin" vs "rahim uddin") do not defeat the check, while two different people
+        // who share a phone are both allowed. This is only the friendly fast path; the unique key below is what
+        // actually guarantees it when two submissions race.
         $alreadyListed = $guardian->authorizedPickups()
             ->where('student_id', $student->id)
-            ->pluck('phone')
-            ->contains(fn (string $phone) => AuthorizedPickup::digitsOf($phone) === $digits);
+            ->where('phone_digits', AuthorizedPickup::digitsOf($data['phone']))
+            ->where('name_key', AuthorizedPickup::nameKey($data['name']))
+            ->exists();
 
         if ($alreadyListed) {
-            throw ValidationException::withMessages(['phone' => self::DUPLICATE_PHONE]);
+            throw ValidationException::withMessages(['phone' => self::DUPLICATE_PERSON]);
         }
 
         $path = $photo->store("pickups/{$guardian->provider_id}", self::PHOTO_DISK);
@@ -124,7 +127,7 @@ class GuardianPickupService
             // A simultaneous submission of the same person won the race the check above cannot close.
             $this->deletePhotos([$path]);
 
-            throw ValidationException::withMessages(['phone' => self::DUPLICATE_PHONE]);
+            throw ValidationException::withMessages(['phone' => self::DUPLICATE_PERSON]);
         } catch (\Throwable $e) {
             $this->deletePhotos([$path]);
 

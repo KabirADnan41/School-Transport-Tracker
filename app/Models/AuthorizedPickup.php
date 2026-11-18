@@ -32,21 +32,40 @@ class AuthorizedPickup extends Model
     ];
 
     /**
-     * phone_digits is derived, never supplied: it backs the unique (guardian, child, person) key.
-     * It is set by the saving hook, so writes that skip model events (raw insert(), query-builder
-     * update() of phone, saveQuietly) would leave it empty or stale; always write through the model.
+     * phone_digits and name_key are derived, never supplied: together with guardian and child they form the
+     * unique identity of a pickup person (the same person, however typed, cannot be listed twice; two different
+     * people may share a phone). They are set by the saving hook, so writes that skip model events (raw insert(),
+     * query-builder update() of phone/name, saveQuietly) would leave them empty or stale; always write through the model.
      */
     protected static function booted(): void
     {
         static::saving(function (self $pickup) {
             $pickup->phone_digits = self::digitsOf((string) $pickup->phone);
+            $pickup->name_key = self::nameKey((string) $pickup->name);
         });
     }
 
-    /** The one definition of "same phone number" shared by the duplicate pre-check and the unique key. */
+    /** The one definition of "same phone number": digits only. */
     public static function digitsOf(string $phone): string
     {
         return (string) preg_replace('/\D+/', '', $phone);
+    }
+
+    /**
+     * The one definition of "same name": Unicode NFC (so composed and decomposed forms of the same Bengali or
+     * accented letters match), lower-cased, every run of whitespace collapsed to one space, trimmed.
+     * Punctuation and invisible joiners are deliberately kept: they can change the written name.
+     * NFC needs PHP's intl extension; without it the rest still applies (duplicates are then only caught less often).
+     */
+    public static function nameKey(string $name): string
+    {
+        if (class_exists(\Normalizer::class)) {
+            $name = \Normalizer::normalize($name, \Normalizer::FORM_C) ?: $name;
+        }
+
+        $name = mb_strtolower($name, 'UTF-8');
+
+        return trim(preg_replace('/[\p{Z}\s]+/u', ' ', $name) ?? $name);
     }
 
     public function guardian(): BelongsTo

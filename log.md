@@ -113,3 +113,26 @@ No BLOCKER/HIGH. Reviewer confirmed: the race is real; the key matches the exist
 | 6 | SUGGESTION | Digit regex duplicated | Fixed: `AuthorizedPickup::digitsOf()` is shared by the hook and the service pre-check (the migration stays self-contained on purpose). |
 
 Verification after fixes (SQLite): `php -l` clean; full suite 67 passed, 1 failed (pre-existing `ExampleTest`).
+
+## 2026-11-18 — F5: pickup identity is now guardian + child + NAME + PHONE (owner-approved rule change)
+
+Branch `feature/f5-guardian-authorized-pickups`. Owner decision: two different people may share one phone number. The phone-only uniqueness from the previous migration (000030) is replaced; duplicate-submission protection stays at database level. F5 only.
+
+### SRS check (local PDF, F5/F14 rows)
+F5: "guardians add pickup persons (name, relation, phone, photo) that the admin approves." The SRS says nothing about uniqueness, rejection, or re-nomination; F14 (Sprint 3, not built) has the attendant "select an approved pickup person". Consequences kept: photo required, Admin-only approval, only `approved` persons can ever qualify for handover. The pending/approved/rejected states come from the team's existing schema; no new approval rule was added. A rejected nomination stays listed with its status, and the guardian can remove it and nominate again (covered by a test).
+
+### Changes made
+- `database/migrations/2026_11_18_000040_make_pickup_identity_name_and_phone.php` (new follow-up; 000030 left intact): adds `name_key`, backfills it with `AuthorizedPickup::nameKey()`, adds `UNIQUE(guardian_id, student_id, phone_digits, name_key)`, THEN drops the old phone-only key (so the guardian FK always has an index). On MySQL `name_key` is `utf8mb4_bin`: MySQL's default `*_ci` collations are accent/case-insensitive and ignore some combining marks (e.g. the Bengali nukta) and would merge distinct names. `down()` refuses with "Nothing was changed" if people sharing a phone now exist, otherwise restores the old key and drops the column. Every step is guarded so a partial run can be repeated.
+- `app/Models/AuthorizedPickup.php`: saving hook derives `phone_digits` and `name_key`; new `nameKey()` = Unicode NFC (needs intl; skipped gracefully without it), lower-case, whitespace runs collapsed, trimmed. Punctuation and joiners are kept on purpose.
+- `app/Services/GuardianPickupService.php`: duplicate pre-check now matches on `phone_digits` + `name_key` (indexed columns); the unique-key violation is still caught, the just-stored photo deleted, and a `phone` validation error raised. Message: "A person with that name and phone number is already listed for this child."
+- Tests: `GuardianPickupTest` updated for the new rule (+8 tests: shared phone allowed, same person typed differently refused, photo still required, normalisation, composed/decomposed Unicode, accent/nukta names not merged, rejected-nomination behaviour, key unaffected by approval changes) and new `PickupIdentityMigrationTest` (6: upgrade + backfill, refused rollback, clean rollback + reapply, idempotent runs, FK cascade).
+
+### Environment note
+`intl` was enabled in the D: PHP `php.ini` (bundled DLL, one line; backup `php.ini.bak-before-intl`) for NFC normalisation. Not requested explicitly; reversible. Without intl the code still runs.
+
+### Verification
+- SQLite: `GuardianPickupTest` 46 passed; `PickupIdentityMigrationTest` 6 passed.
+- **MySQL 8.0.46** (private instance 127.0.0.1:3307, db `stt_f5`; identity checked by a guard before every run): full suite 81 tests, 80 passed, 1 failed (stale `ExampleTest`, fixed on `test/example-test-root-redirect`). The schema was wiped first and rebuilt by the tests, proving they ran on MySQL.
+- MySQL concurrency (real `POST /pickups` through the full stack in 8 parallel PHP processes released by a timing barrier, authenticated by a real session cookie; 3+4 rounds of 4 scenarios): 8 identical submissions -> exactly 1 row, 1 photo; 8 differently-typed identical -> 1 row; 8 different people on one phone -> 8 rows, 8 photos; 4x A + 4x B -> 2 rows. 0 server errors, 0 duplicate identities. MySQL raised 80 `ER_DUP_ENTRY` errors during the run, so the races did reach the unique key and were handled as validation errors.
+- MySQL rollback: refused (nothing changed) while two people shared a phone; after removing the conflict, rolled back both migrations and re-applied them with a backfill; final keys correct; guardian delete still cascades.
+- Not verified: browser behaviour of a real double-click; production MySQL (no production DB touched).

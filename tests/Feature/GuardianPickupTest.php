@@ -267,30 +267,115 @@ class GuardianPickupTest extends TestCase
         $this->assertSame(0, AuthorizedPickup::count());
     }
 
-    public function test_the_same_phone_cannot_be_listed_twice_for_one_child_however_it_is_formatted(): void
+    public function test_the_same_person_cannot_be_listed_twice_for_one_child_however_it_is_typed(): void
     {
-        $this->nominate($this->guardianA1, $this->childA1);
+        $this->nominate($this->guardianA1, $this->childA1); // Uncle Salim, 01711111111
 
-        foreach (['01711111111', '017-1111-1111', '0171 111 1111'] as $phone) {
+        $variants = [
+            ['phone' => '017-1111-1111'],
+            ['phone' => '0171 111 1111'],
+            ['name' => 'uncle salim'],
+            ['name' => 'UNCLE   SALIM'],
+            ['name' => "  Uncle\tSalim  ", 'phone' => '(017) 11111111'],
+        ];
+
+        foreach ($variants as $override) {
             $this->actingAs($this->guardianA1->user)
-                ->post(route('pickups.store'), $this->payload($this->childA1, ['name' => 'Someone Else', 'phone' => $phone]))
-                ->assertSessionHasErrors('phone');
+                ->post(route('pickups.store'), $this->payload($this->childA1, $override))
+                ->assertSessionHasErrors(['phone' => 'A person with that name and phone number is already listed for this child.']);
         }
 
         $this->assertSame(1, AuthorizedPickup::count());
         $this->assertCount(1, Storage::disk('local')->allFiles('pickups')); // refused duplicates store no photo
     }
 
+    public function test_two_different_people_may_share_one_phone_number(): void
+    {
+        $this->nominate($this->guardianA1, $this->childA1);                                        // Uncle Salim
+        $this->nominate($this->guardianA1, $this->childA1, ['name' => 'Aunt Rina']);               // same phone, same child, different person
+
+        $this->assertSame(2, AuthorizedPickup::count());
+        $this->assertSame(['01711111111'], AuthorizedPickup::pluck('phone_digits')->unique()->values()->all());
+        $this->assertCount(2, Storage::disk('local')->allFiles('pickups')); // each has its own required photo
+        $this->assertSame([AuthorizedPickup::STATUS_PENDING], AuthorizedPickup::pluck('approval_status')->unique()->all());
+    }
+
+    public function test_a_shared_phone_still_requires_the_photo(): void
+    {
+        $this->nominate($this->guardianA1, $this->childA1);
+
+        $this->actingAs($this->guardianA1->user)
+            ->post(route('pickups.store'), array_diff_key($this->payload($this->childA1, ['name' => 'Aunt Rina']), ['photo' => 1]))
+            ->assertSessionHasErrors('photo');
+
+        $this->assertSame(1, AuthorizedPickup::count());
+    }
+
+    public function test_name_normalisation_folds_case_and_whitespace_but_keeps_distinct_names_distinct(): void
+    {
+        $this->assertSame('uncle salim', AuthorizedPickup::nameKey("  Uncle \t SALIM\u{00A0} "));
+        $this->assertSame(AuthorizedPickup::nameKey('Rahim Uddin'), AuthorizedPickup::nameKey('rahim   uddin'));
+
+        // Different people, even though a case- and accent-insensitive database collation would merge some of them.
+        $this->assertNotSame(AuthorizedPickup::nameKey('José'), AuthorizedPickup::nameKey('Jose'));
+        $this->assertNotSame(AuthorizedPickup::nameKey("রড"), AuthorizedPickup::nameKey("রড\u{09BC}")); // base letter vs the same letter with nukta
+        $this->assertNotSame(AuthorizedPickup::nameKey("র\u{200D}্যালি"), AuthorizedPickup::nameKey('র্যালি')); // a joiner can change the written name
+    }
+
+    public function test_composed_and_decomposed_unicode_forms_of_a_name_are_the_same_person(): void
+    {
+        if (! class_exists(\Normalizer::class)) {
+            $this->markTestSkipped('The intl extension is needed for Unicode normalisation.');
+        }
+
+        $this->assertSame(
+            AuthorizedPickup::nameKey("\u{09DC}ুল"),           // precomposed ড় (a composition exclusion)
+            AuthorizedPickup::nameKey("\u{09A1}\u{09BC}ুল"),   // ড + nukta
+        );
+        $this->assertSame(AuthorizedPickup::nameKey("Jos\u{00E9}"), AuthorizedPickup::nameKey("Jose\u{0301}"));
+    }
+
+    public function test_people_whose_names_differ_only_by_accent_or_nukta_are_not_treated_as_duplicates(): void
+    {
+        // On MySQL a *_ci collation would merge these; the binary name_key column must not.
+        foreach (['José', 'Jose', "রড", "রড\u{09BC}"] as $name) {
+            $this->pickupRow($this->guardianA1, $this->childA1, '01711111111', $name);
+        }
+
+        $this->assertSame(4, AuthorizedPickup::count());
+    }
+
+    public function test_a_rejected_nomination_stays_listed_and_blocks_an_identical_resubmission_until_removed(): void
+    {
+        // The SRS says only that the admin "approves"; the pending/approved/rejected states come from the existing
+        // schema. A rejected person is never approved (so never selectable for handover) and the guardian can
+        // remove the entry and nominate again; nothing here adds an approval rule.
+        $pickup = $this->nominate($this->guardianA1, $this->childA1);
+        $this->actingAs($this->adminA)->post(route('pickups.reject', $pickup))->assertRedirect();
+
+        $this->assertFalse($pickup->fresh()->isApproved());
+        $this->actingAs($this->guardianA1->user)->get(route('pickups.index'))->assertOk()->assertSee('Uncle Salim')->assertSee('Rejected');
+
+        $this->actingAs($this->guardianA1->user)
+            ->post(route('pickups.store'), $this->payload($this->childA1))
+            ->assertSessionHasErrors('phone');
+
+        $this->actingAs($this->guardianA1->user)->delete(route('pickups.destroy', $pickup))->assertRedirect();
+        $again = $this->nominate($this->guardianA1, $this->childA1);
+
+        $this->assertSame(AuthorizedPickup::STATUS_PENDING, $again->approval_status); // a fresh nomination starts pending
+    }
+
     // ---- duplicate-submission race (database-level guarantee) ----------------------------------------
 
     public function test_the_database_refuses_the_same_person_twice_for_one_guardian_and_child(): void
     {
-        $this->pickupRow($this->guardianA1, $this->childA1, '01711111111');
+        $this->pickupRow($this->guardianA1, $this->childA1, '01711111111', 'Row Person');
 
-        foreach (['017-1111-1111', '0171 111 1111', '(017) 11111111'] as $variant) {
+        foreach ([['017-1111-1111', 'Row Person'], ['0171 111 1111', 'row  person'], ['(017) 11111111', ' ROW PERSON ']] as [$phone, $name]) {
             try {
-                $this->pickupRow($this->guardianA1, $this->childA1, $variant);
-                $this->fail("A duplicate written as {$variant} should have been refused.");
+                $this->pickupRow($this->guardianA1, $this->childA1, $phone, $name);
+                $this->fail("A duplicate written as {$phone} / {$name} should have been refused.");
             } catch (UniqueConstraintViolationException) {
                 $this->addToAssertionCount(1);
             }
@@ -299,13 +384,37 @@ class GuardianPickupTest extends TestCase
         $this->assertSame(1, AuthorizedPickup::count());
     }
 
-    public function test_the_digits_column_is_derived_from_the_phone_and_follows_updates(): void
+    public function test_the_database_allows_different_people_on_one_phone_but_not_one_person_on_two_rows(): void
     {
-        $pickup = $this->pickupRow($this->guardianA1, $this->childA1, '017-1111-1111');
-        $this->assertSame('01711111111', $pickup->phone_digits);
+        $this->pickupRow($this->guardianA1, $this->childA1, '01711111111', 'Row Person');
+        $this->pickupRow($this->guardianA1, $this->childA1, '01711111111', 'Other Person'); // shares the phone: allowed
 
-        $pickup->update(['phone' => '(017) 2222 2222']);
-        $this->assertSame('01722222222', $pickup->fresh()->phone_digits);
+        $this->assertSame(2, AuthorizedPickup::count());
+
+        $this->expectException(UniqueConstraintViolationException::class);
+        $this->pickupRow($this->guardianA1, $this->childA1, '01711111111', 'Other Person');
+    }
+
+    public function test_the_derived_columns_follow_updates_to_phone_and_name(): void
+    {
+        $pickup = $this->pickupRow($this->guardianA1, $this->childA1, '017-1111-1111', 'Row  Person');
+        $this->assertSame('01711111111', $pickup->phone_digits);
+        $this->assertSame('row person', $pickup->name_key);
+
+        $pickup->update(['phone' => '(017) 2222 2222', 'name' => 'New NAME']);
+        $fresh = $pickup->fresh();
+        $this->assertSame('01722222222', $fresh->phone_digits);
+        $this->assertSame('new name', $fresh->name_key);
+    }
+
+    public function test_changing_the_approval_status_never_disturbs_the_identity_key(): void
+    {
+        $pickup = $this->pickupRow($this->guardianA1, $this->childA1, '017-1111-1111', 'Row  Person');
+        $before = [$pickup->phone_digits, $pickup->name_key];
+
+        $pickup->update(['approval_status' => AuthorizedPickup::STATUS_APPROVED]);
+
+        $this->assertSame($before, [$pickup->fresh()->phone_digits, $pickup->fresh()->name_key]);
     }
 
     public function test_a_lost_race_is_reported_as_a_phone_error_and_leaves_no_orphan_photo(): void
@@ -315,7 +424,7 @@ class GuardianPickupTest extends TestCase
         AuthorizedPickup::creating(function () use (&$fired) {
             if (! $fired) {
                 $fired = true;
-                $this->pickupRow($this->guardianA1, $this->childA1, '017-1111-1111');
+                $this->pickupRow($this->guardianA1, $this->childA1, '017-1111-1111', 'uncle  SALIM'); // same person, typed differently
             }
         });
 
@@ -340,8 +449,9 @@ class GuardianPickupTest extends TestCase
         $this->nominate($this->guardianA1, $this->childA2);                                      // the same person, for child two
         $this->nominate($this->guardianA2, $this->childA1);                                      // the same person, nominated by another guardian
         $this->nominate($this->guardianA1, $this->childA1, ['name' => 'Aunt Rina', 'phone' => '01822222222']); // a different person
+        $this->nominate($this->guardianA1, $this->childA1, ['name' => 'Aunt Rina']);                           // a different person on the first person's phone
 
-        $this->assertSame(4, AuthorizedPickup::count());
+        $this->assertSame(5, AuthorizedPickup::count());
     }
 
     public function test_a_removed_nomination_can_be_made_again(): void
@@ -549,12 +659,12 @@ class GuardianPickupTest extends TestCase
     }
 
     /** A nomination row written directly (no HTTP, no photo), to exercise the database constraint. */
-    private function pickupRow(Guardian $guardian, Student $student, string $phone): AuthorizedPickup
+    private function pickupRow(Guardian $guardian, Student $student, string $phone, string $name = 'Row Person'): AuthorizedPickup
     {
         return AuthorizedPickup::create([
             'guardian_id' => $guardian->id,
             'student_id' => $student->id,
-            'name' => 'Row Person',
+            'name' => $name,
             'relation' => 'Uncle',
             'phone' => $phone,
             'approval_status' => AuthorizedPickup::STATUS_PENDING,
