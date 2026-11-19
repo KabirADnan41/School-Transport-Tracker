@@ -151,28 +151,44 @@ resources/views/
 * Composer
 * Node.js & NPM (for frontend asset compilation)
 
-### 2. Installation
-```bash
-# Clone the repository
-git clone <repo-url>
-cd School-Transport-Tracker
+### 2. First-Time Setup (Windows PowerShell)
+Run these commands from the project directory. If you have not cloned the repository yet, clone it first and change into its directory.
 
+```powershell
 # Install PHP dependencies
 composer install
 
-# Environment configuration
-cp .env.example .env
-php artisan key:generate
+# Create local environment configuration if it does not exist
+if (!(Test-Path .env)) { Copy-Item .env.example .env }
 
-# Database migration & seeding
+# Create the SQLite database file if it does not exist
+if (!(Test-Path database\database.sqlite)) { New-Item database\database.sqlite -ItemType File | Out-Null }
+
+# Generate the application key, migrate the database, and create demo accounts
+php artisan key:generate
 php artisan migrate --seed
 
-# Install and build frontend assets
-npm install
-npm run build
+# Install JavaScript dependencies and build frontend assets
+npm.cmd ci
+npm.cmd run build
 ```
 
-### 3. Demo Accounts
+### 3. Run the Project
+Open two PowerShell terminals in the project directory:
+
+```powershell
+# Terminal 1: start the Laravel application
+php artisan serve
+```
+
+```powershell
+# Terminal 2: start the frontend development server
+npm.cmd run dev
+```
+
+Open the URL printed by `php artisan serve` (usually `http://127.0.0.1:8000`). Keep both terminals running while using the app. Use `npm.cmd` in PowerShell to avoid PowerShell's script execution policy blocking `npm`.
+
+### 4. Demo Accounts
 After running `php artisan db:seed`, all demo accounts are seeded with password: `password`
 
 | Role | Email |
@@ -183,8 +199,10 @@ After running `php artisan db:seed`, all demo accounts are seeded with password:
 | **Attendant** | `attendant@example.com` |
 | **Guardian** | `guardian@example.com` |
 
-### 4. Running Tests
-```bash
+### 5. Run Tests
+Run the test suite from the project directory; the Laravel server does not need to be running:
+
+```powershell
 # Run all automated tests
 php artisan test
 
@@ -192,3 +210,5 @@ php artisan test
 php artisan test --filter=RouteManagementTest
 php artisan test --filter=FleetManagementTest
 ```
+
+The current suite has one known failure in `tests/Feature/ExampleTest.php`: it expects `/` to return HTTP 200, but `/` redirects to the authenticated dashboard and returns HTTP 302. The other tests pass.
