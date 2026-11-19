@@ -5,26 +5,29 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>School Transport Tracker</title>
     <script src="https://cdn.tailwindcss.com"></script>
+    @include('partials.bus-styles')
 </head>
-<body class="bg-gray-50 text-gray-900">
+<body class="bus-sky min-h-screen overflow-x-hidden text-gray-900">
     @auth
-        <header class="border-b border-gray-200 bg-white">
+        <header class="bus-body border-b-4 border-gray-900">
             <div class="container mx-auto flex items-center justify-between gap-4 p-4">
-                <a href="{{ route('dashboard') }}" class="flex items-center gap-2 font-bold">
-                    <span aria-hidden="true">🚌</span> School Transport Tracker
+                <a href="{{ route('dashboard') }}" class="flex items-center gap-2 text-lg font-extrabold tracking-tight">
+                    <span class="flex h-9 w-9 items-center justify-center rounded-lg bg-gray-900 text-xl" aria-hidden="true">🚌</span>
+                    School Transport Tracker
                 </a>
                 <div class="flex items-center gap-4 text-sm">
-                    <span class="hidden sm:inline text-gray-600">
+                    <span class="hidden font-medium text-gray-900 sm:inline">
                         {{ auth()->user()->name }} · {{ auth()->user()->roleLabel() }}
                     </span>
                     <form method="POST" action="{{ route('logout') }}">
                         @csrf
-                        <button type="submit" class="rounded-lg border border-gray-300 px-3 py-1.5 font-medium hover:bg-gray-100">
-                            Sign out
+                        <button type="submit" class="rounded-lg bg-gray-900 px-3 py-1.5 font-semibold text-amber-300 hover:bg-gray-800">
+                            Get off · Sign out
                         </button>
                     </form>
                 </div>
             </div>
+            <div class="bus-stripe h-2" aria-hidden="true"></div>
         </header>
     @endauth
     <main class="container mx-auto p-4">

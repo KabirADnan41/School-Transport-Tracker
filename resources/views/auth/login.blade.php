@@ -5,115 +5,136 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Sign in · School Transport Tracker</title>
     <script src="https://cdn.tailwindcss.com"></script>
+    @include('partials.bus-styles')
 </head>
-<body class="min-h-screen bg-gray-50 text-gray-900 antialiased">
-    <div class="min-h-screen grid lg:grid-cols-2">
+<body class="bus-sky min-h-screen overflow-x-hidden text-gray-900 antialiased">
+    {{-- Sky --}}
+    <div class="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
+        <div class="absolute right-[8%] top-10 h-24 w-24 rounded-full bg-yellow-300 shadow-[0_0_60px_20px_rgba(253,224,71,.6)]"></div>
+        <div class="cloud cloud-drift left-0 top-16 h-10 w-40"></div>
+        <div class="cloud cloud-drift top-36 h-8 w-28" style="animation-delay:-18s"></div>
+        <div class="cloud cloud-drift top-6 h-7 w-24" style="animation-delay:-30s"></div>
+    </div>
 
-        {{-- Brand panel --}}
-        <aside class="hidden lg:flex flex-col justify-between bg-gradient-to-br from-amber-400 via-amber-500 to-orange-500 p-12 text-gray-900">
-            <div class="flex items-center gap-3">
-                <div class="flex h-11 w-11 items-center justify-center rounded-xl bg-gray-900 text-amber-400">
-                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="h-6 w-6" aria-hidden="true">
-                        <path d="M8 6v6"/><path d="M15 6v6"/><path d="M2 12h19.6"/>
-                        <path d="M18 18h3s.5-1.7.8-2.8c.1-.4.2-.8.2-1.2 0-.4-.1-.8-.2-1.2l-1.4-5C20.1 6.8 19.1 6 18 6H4a2 2 0 0 0-2 2v10h3"/>
-                        <circle cx="7" cy="18" r="2"/><path d="M9 18h5"/><circle cx="16" cy="18" r="2"/>
-                    </svg>
-                </div>
-                <span class="text-lg font-bold tracking-tight">School Transport Tracker</span>
-            </div>
+    <div class="relative flex min-h-screen flex-col">
+        <header class="px-4 pt-8 text-center sm:pt-10">
+            <h1 class="text-3xl font-extrabold tracking-tight text-gray-900 sm:text-4xl">School Transport Tracker</h1>
+            <p class="mt-2 text-gray-700">Every child, every stop, accounted for. Hop on board to continue.</p>
+        </header>
 
-            <div class="max-w-md">
-                <h1 class="text-4xl font-extrabold leading-tight">Every child, every stop, accounted for.</h1>
-                <p class="mt-4 text-lg text-gray-800">
-                    Live bus tracking, PIN-verified handovers, boarding attendance and transport fees, all in one place.
-                </p>
-
-                <ul class="mt-10 space-y-4 text-gray-900">
-                    <li class="flex items-start gap-3">
-                        <span class="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-gray-900/10 font-bold">✓</span>
-                        <span><strong>Guardians</strong> track the bus and get notified at every stop</span>
-                    </li>
-                    <li class="flex items-start gap-3">
-                        <span class="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-gray-900/10 font-bold">✓</span>
-                        <span><strong>Drivers &amp; attendants</strong> run checklists, boarding and handovers</span>
-                    </li>
-                    <li class="flex items-start gap-3">
-                        <span class="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-gray-900/10 font-bold">✓</span>
-                        <span><strong>Dispatchers &amp; admins</strong> manage routes, alerts and billing</span>
-                    </li>
-                </ul>
-            </div>
-
-            <p class="text-sm text-gray-800">&copy; {{ date('Y') }} School Transport Tracker</p>
-        </aside>
-
-        {{-- Sign-in form --}}
-        <main class="flex items-center justify-center px-4 py-12 sm:px-8">
-            <div class="w-full max-w-md">
-
-                <div class="mb-8 flex items-center gap-3 lg:hidden">
-                    <div class="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-500 text-xl" aria-hidden="true">🚌</div>
-                    <span class="text-lg font-bold">School Transport Tracker</span>
-                </div>
-
-                <h2 class="text-2xl font-bold tracking-tight">Sign in</h2>
-                <p class="mt-1 text-sm text-gray-600">Use the email address or phone number registered with your transport provider.</p>
-
-                @if (session('status'))
-                    <div class="mt-6 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-800">
-                        {{ session('status') }}
-                    </div>
-                @endif
-
-                @error('login')
-                    <div role="alert" class="mt-6 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
-                        {{ $message }}
-                    </div>
-                @enderror
-
-                <form method="POST" action="{{ route('login.store') }}" class="mt-6 space-y-5" novalidate>
-                    @csrf
-
-                    <div>
-                        <label for="login" class="block text-sm font-medium text-gray-700">Email or phone number</label>
-                        <input id="login" name="login" type="text" value="{{ old('login') }}"
-                               autocomplete="username" autofocus required
-                               placeholder="you@example.com or 01712345678"
-                               class="mt-1 block w-full rounded-lg border px-3.5 py-2.5 shadow-sm placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-amber-500 focus:border-amber-500 @error('login') border-red-400 @else border-gray-300 @enderror">
+        <main class="flex flex-1 items-end justify-center px-4 pt-10">
+            {{-- The bus --}}
+            <div class="bus-drive-in w-full max-w-4xl">
+                <div class="bus-idle relative">
+                    {{-- Roof sign --}}
+                    <div class="mx-auto -mb-1 w-fit rounded-t-xl border-4 border-b-0 border-gray-900 bg-gray-900 px-6 py-1.5 font-mono text-sm font-bold uppercase tracking-[0.3em] text-amber-300">
+                        School Bus
                     </div>
 
-                    <div>
-                        <label for="password" class="block text-sm font-medium text-gray-700">Password</label>
-                        <div class="relative mt-1">
-                            <input id="password" name="password" type="password" autocomplete="current-password" required
-                                   class="block w-full rounded-lg border px-3.5 py-2.5 pr-16 shadow-sm focus:outline-none focus:ring-2 focus:ring-amber-500 focus:border-amber-500 @error('password') border-red-400 @else border-gray-300 @enderror">
-                            <button type="button" id="toggle-password"
-                                    class="absolute inset-y-0 right-0 px-3 text-sm font-medium text-gray-500 hover:text-gray-800"
-                                    aria-controls="password" aria-label="Show password">Show</button>
+                    <div class="bus-body relative rounded-[2rem] rounded-tr-[4.5rem] border-4 border-gray-900 shadow-2xl">
+                        <div class="flex">
+                            {{-- Passenger side: the sign-in window --}}
+                            <div class="flex-1 p-4 sm:p-6">
+                                {{-- Small windows with passengers --}}
+                                <div class="mb-4 hidden grid-cols-4 gap-3 sm:grid" aria-hidden="true">
+                                    @foreach (['🧒', '👧', '🧑‍🎓', '👦'] as $kid)
+                                        <div class="bus-glass flex h-12 items-end justify-center rounded-lg border-4 border-gray-900 text-2xl">{{ $kid }}</div>
+                                    @endforeach
+                                </div>
+
+                                <section class="rounded-2xl border-4 border-gray-900 bg-white/95 p-5 shadow-inner sm:p-7">
+                                    <h2 class="text-2xl font-bold tracking-tight">Sign in</h2>
+                                    <p class="mt-1 text-sm text-gray-600">Use the email address or phone number registered with your transport provider.</p>
+
+                                    @if (session('status'))
+                                        <div class="mt-4 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-800">
+                                            {{ session('status') }}
+                                        </div>
+                                    @endif
+
+                                    @error('login')
+                                        <div role="alert" class="mt-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+                                            {{ $message }}
+                                        </div>
+                                    @enderror
+
+                                    <form method="POST" action="{{ route('login.store') }}" class="mt-5 grid gap-4 md:grid-cols-2" novalidate>
+                                        @csrf
+
+                                        <div>
+                                            <label for="login" class="block text-sm font-medium text-gray-700">Email or phone number</label>
+                                            <input id="login" name="login" type="text" value="{{ old('login') }}"
+                                                   autocomplete="username" autofocus required
+                                                   placeholder="you@example.com"
+                                                   class="mt-1 block w-full rounded-lg border-2 px-3.5 py-2.5 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-amber-500 focus:border-amber-500 @error('login') border-red-400 @else border-gray-300 @enderror">
+                                        </div>
+
+                                        <div>
+                                            <label for="password" class="block text-sm font-medium text-gray-700">Password</label>
+                                            <div class="relative mt-1">
+                                                <input id="password" name="password" type="password" autocomplete="current-password" required
+                                                       class="block w-full rounded-lg border-2 px-3.5 py-2.5 pr-16 focus:outline-none focus:ring-2 focus:ring-amber-500 focus:border-amber-500 @error('password') border-red-400 @else border-gray-300 @enderror">
+                                                <button type="button" id="toggle-password"
+                                                        class="absolute inset-y-0 right-0 px-3 text-sm font-medium text-gray-500 hover:text-gray-800"
+                                                        aria-controls="password" aria-label="Show password">Show</button>
+                                            </div>
+                                            @error('password')
+                                                <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
+                                            @enderror
+                                        </div>
+
+                                        <label class="flex items-center gap-2 text-sm text-gray-700 md:col-span-2">
+                                            <input type="checkbox" name="remember" value="1" @checked(old('remember'))
+                                                   class="h-4 w-4 rounded border-gray-300 text-amber-600 focus:ring-amber-500">
+                                            Keep me signed in on this device
+                                        </label>
+
+                                        <button type="submit"
+                                                class="rounded-lg bg-gray-900 px-4 py-3 font-semibold text-amber-300 shadow hover:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-gray-900 focus:ring-offset-2 md:col-span-2">
+                                            Sign in &amp; get on board →
+                                        </button>
+                                    </form>
+
+                                    <p class="mt-4 text-center text-xs text-gray-500">
+                                        Forgot your password or don't have an account? Contact your school's transport office.
+                                    </p>
+                                </section>
+                            </div>
+
+                            {{-- Front of the bus: windshield, driver, door, headlight --}}
+                            <div class="relative hidden w-36 shrink-0 flex-col border-l-4 border-gray-900 sm:flex" aria-hidden="true">
+                                <div class="bus-glass m-3 flex h-28 items-end justify-center rounded-lg rounded-tr-[3.5rem] border-4 border-gray-900 pb-1 text-4xl">🧑‍✈️</div>
+                                <div class="mx-3 flex flex-1 gap-1 rounded-lg border-4 border-gray-900 bg-gray-900 p-1">
+                                    <div class="bus-glass flex-1 rounded"></div>
+                                    <div class="bus-glass flex-1 rounded"></div>
+                                </div>
+                                <div class="flex items-center justify-end gap-2 p-3">
+                                    <span class="h-3 w-6 rounded-full bg-orange-500 border-2 border-gray-900"></span>
+                                    <span class="headlight h-7 w-7 rounded-full border-4 border-gray-900 bg-yellow-100"></span>
+                                </div>
+                            </div>
                         </div>
-                        @error('password')
-                            <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
-                        @enderror
+
+                        {{-- Side stripe --}}
+                        <div class="bus-stripe flex h-8 items-center px-6 font-mono text-xs font-bold uppercase tracking-[0.25em] text-amber-300">
+                            School Transport Tracker
+                        </div>
+                        <div class="h-10 rounded-b-[1.75rem]"></div>
+
+                        {{-- Stop sign arm --}}
+                        <div class="absolute -left-10 top-1/3 hidden h-14 w-14 items-center justify-center bg-red-600 text-[10px] font-extrabold text-white ring-4 ring-gray-900 sm:flex"
+                             style="clip-path: polygon(30% 0, 70% 0, 100% 30%, 100% 70%, 70% 100%, 30% 100%, 0 70%, 0 30%)" aria-hidden="true">STOP</div>
                     </div>
 
-                    <label class="flex items-center gap-2 text-sm text-gray-700">
-                        <input type="checkbox" name="remember" value="1" @checked(old('remember'))
-                               class="h-4 w-4 rounded border-gray-300 text-amber-600 focus:ring-amber-500">
-                        Keep me signed in on this device
-                    </label>
-
-                    <button type="submit"
-                            class="w-full rounded-lg bg-gray-900 px-4 py-2.5 font-semibold text-white shadow-sm hover:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-gray-900 focus:ring-offset-2">
-                        Sign in
-                    </button>
-                </form>
-
-                <p class="mt-8 text-center text-sm text-gray-600">
-                    Forgot your password or don't have an account?<br>
-                    Contact your school's transport office.
-                </p>
+                    {{-- Wheels --}}
+                    <div class="wheel absolute -bottom-11 left-[12%]" aria-hidden="true"></div>
+                    <div class="wheel absolute -bottom-11 right-[14%]" aria-hidden="true"></div>
+                </div>
             </div>
         </main>
+
+        <div class="road mt-6 h-20 w-full" aria-hidden="true"></div>
+        <p class="bg-gray-800 py-2 text-center text-xs text-gray-400">&copy; {{ date('Y') }} School Transport Tracker</p>
     </div>
 
     <script>
