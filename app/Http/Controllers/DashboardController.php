@@ -44,7 +44,7 @@ class DashboardController extends Controller
             ['notifications.index', 'Notifications', 'Messages from dispatch'],
         ],
         User::ROLE_GUARDIAN => [
-            ['trips.index', 'Track Bus', "See your child's bus live"],
+            ['track.index', 'Track Bus', "See your child's bus live, stops away and expected time"],
             ['absences.index', 'Absences', 'Tell us when your child will not ride'],
             ['pickups.index', 'Authorised Pickups', 'People allowed to receive your child'],
             ['route-changes.index', 'Route Change', 'Request a new route or stop'],

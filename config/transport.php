@@ -46,6 +46,27 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Live tracking
+    |--------------------------------------------------------------------------
+    |
+    | The driver's phone sends its location every `ping_seconds`; guardian and
+    | dispatcher maps poll for updates every `refresh_seconds`.
+    |
+    */
+
+    'tracking' => [
+        'ping_seconds' => (int) env('TRACKING_PING_SECONDS', 10),
+        'refresh_seconds' => (int) env('TRACKING_REFRESH_SECONDS', 10),
+
+        // A location older than this is shown as "last seen" rather than live.
+        'stale_after_seconds' => 60,
+
+        // Number of recent pings drawn as the bus's trail on the map.
+        'trail_length' => 60,
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Billing
     |--------------------------------------------------------------------------
     */

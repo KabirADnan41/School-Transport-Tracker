@@ -55,7 +55,11 @@ Route::middleware('auth')->group(function () {
     Route::post('trips/{trip}/start', [TripController::class, 'start'])->name('trips.start');
     Route::post('trips/{trip}/complete', [TripController::class, 'complete'])->name('trips.complete');
     Route::resource('trips.checklist', TripChecklistController::class);
-    Route::post('trips/{trip}/location', [LocationController::class, 'store'])->name('trips.location.store');
+    // F8 live location: drivers send a fix every 10 s, maps poll the live feed every 10 s.
+    Route::get('track', [LocationController::class, 'track'])->name('track.index');
+    Route::get('trips/{trip}/drive', [LocationController::class, 'drive'])->name('trips.drive');
+    Route::get('trips/{trip}/live', [LocationController::class, 'live'])->middleware('throttle:60,1')->name('trips.live');
+    Route::post('trips/{trip}/location', [LocationController::class, 'store'])->middleware('throttle:30,1')->name('trips.location.store');
     Route::post('trip-stops/{tripStop}/arrive', [TripStopController::class, 'markArrived'])->name('trip-stops.arrive');
     Route::resource('alerts', AlertController::class)->only(['index']);
 

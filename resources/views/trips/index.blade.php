@@ -87,6 +87,9 @@
                                 @endif
                             </td>
                             <td class="px-4 py-3 text-right">
+                                @if (auth()->id() === $trip->driver_id && in_array($trip->status, ['scheduled', 'in_progress'], true))
+                                    <a href="{{ route('trips.drive', $trip) }}" class="mr-3 rounded-lg bg-gray-900 px-3 py-1.5 font-semibold text-amber-300 hover:bg-gray-800">Drive</a>
+                                @endif
                                 <a href="{{ route('trips.show', $trip) }}" class="font-medium text-amber-700 hover:underline">Open</a>
                             </td>
                         </tr>

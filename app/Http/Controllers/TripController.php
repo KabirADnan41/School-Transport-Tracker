@@ -6,6 +6,7 @@ use App\Models\Alert;
 use App\Models\Student;
 use App\Models\Trip;
 use App\Models\User;
+use App\Services\TripProgressService;
 use App\Services\TripService;
 use Carbon\CarbonImmutable;
 use DomainException;
@@ -15,7 +16,7 @@ use Illuminate\View\View;
 
 class TripController extends Controller
 {
-    public function __construct(private TripService $trips) {}
+    public function __construct(private TripService $trips, private TripProgressService $progress) {}
 
     public function index(Request $request): View
     {
@@ -58,8 +59,14 @@ class TripController extends Controller
                 ->get()
                 ->groupBy('stop_id');
 
+        // F9: expected time = scheduled time + current delay.
+        $delay = $this->progress->currentDelay($trip);
+        $expected = $trip->tripStops
+            ->mapWithKeys(fn ($s) => [$s->id => $this->progress->expectedAt($s, $delay)?->format('g:i A')]);
+
         return view('trips.show', [
             'trip' => $trip,
+            'expected' => $expected,
             'alerts' => $alerts,
             'roster' => $roster,
             'canOperate' => $trip->canBeOperatedBy($user),

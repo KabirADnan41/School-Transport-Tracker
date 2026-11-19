@@ -2,7 +2,7 @@
 
 @php
     $icons = [
-        'routes.index' => '🗺️', 'vehicles.index' => '🚌', 'staff.index' => '🧑‍✈️', 'students.index' => '🎒',
+        'routes.index' => '🗺️', 'track.index' => '📍', 'vehicles.index' => '🚌', 'staff.index' => '🧑‍✈️', 'students.index' => '🎒',
         'guardians.index' => '👪', 'trips.index' => '🛣️', 'alerts.index' => '🚨', 'invoices.index' => '🧾',
         'dues.index' => '⏰', 'notices.index' => '📢', 'incidents.index' => '⚠️', 'route-changes.index' => '🔀',
         'absences.index' => '📅', 'notifications.index' => '🔔', 'boarding.index' => '✅', 'pickups.index' => '🤝',
