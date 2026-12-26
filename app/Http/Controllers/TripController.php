@@ -6,6 +6,7 @@ use App\Models\Alert;
 use App\Models\Student;
 use App\Models\Trip;
 use App\Models\User;
+use App\Services\TripProgressService;
 use App\Services\TripService;
 use Carbon\CarbonImmutable;
 use DomainException;
@@ -15,7 +16,7 @@ use Illuminate\View\View;
 
 class TripController extends Controller
 {
-    public function __construct(private TripService $trips) {}
+    public function __construct(private TripService $trips, private TripProgressService $progress) {}
 
     public function index(Request $request): View
     {
@@ -58,8 +59,12 @@ class TripController extends Controller
                 ->get()
                 ->groupBy('stop_id');
 
+        // F9: expected time = scheduled time + current delay.
+        $expected = $this->progress->expectedTimes($trip)->map(fn ($time) => $time?->format('g:i A'));
+
         return view('trips.show', [
             'trip' => $trip,
+            'expected' => $expected,
             'alerts' => $alerts,
             'roster' => $roster,
             'canOperate' => $trip->canBeOperatedBy($user),
@@ -88,6 +93,11 @@ class TripController extends Controller
             $this->trips->startTrip($trip);
         } catch (DomainException $e) {
             return back()->withErrors(['trip' => $e->getMessage()]);
+        }
+
+        // The driver's location is only shared from driver mode, so take them there.
+        if ($request->user()->id === $trip->driver_id) {
+            return redirect()->route('trips.drive', $trip)->with('status', 'Trip started. Keep this page open to share your location.');
         }
 
         return back()->with('status', 'Trip started.');

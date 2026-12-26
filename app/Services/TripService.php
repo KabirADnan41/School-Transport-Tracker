@@ -189,6 +189,54 @@ class TripService
         return $this->checkAndRaiseDelayAlert($tripStop, $at);
     }
 
+    /**
+     * Fix a stop's arrival time (e.g. the driver tapped "Arrived" late). The
+     * stop's delay is recalculated, and with it the expected time of every
+     * stop after it. A larger delay can raise or escalate an alert.
+     */
+    public function correctStopArrival(TripStop $tripStop, CarbonInterface $at, ?CarbonInterface $now = null): ?Alert
+    {
+        $trip = $tripStop->trip;
+        $at = CarbonImmutable::instance($at)->startOfMinute();
+        $now = CarbonImmutable::instance($now ?? now());
+
+        if ($trip->status !== Trip::STATUS_IN_PROGRESS) {
+            throw new DomainException('Arrival times can only be changed while the trip is running.');
+        }
+
+        if ($tripStop->arrived_at === null) {
+            throw new DomainException('This stop has not been reached yet.');
+        }
+
+        if ($at->greaterThan($now)) {
+            throw new DomainException('The arrival time cannot be in the future.');
+        }
+
+        $stops = $trip->tripStops()->whereNotNull('arrived_at')->get();
+        $before = $stops->where('stop_order', '<', $tripStop->stop_order)->sortBy('stop_order')->last();
+        $after = $stops->where('stop_order', '>', $tripStop->stop_order)->sortBy('stop_order')->first();
+
+        if ($before && $at->lessThan(CarbonImmutable::instance($before->arrived_at)->startOfMinute())) {
+            throw new DomainException("The bus reached the previous stop at {$before->arrived_at->format('g:i A')}, so it cannot have arrived here earlier.");
+        }
+
+        if ($after && $at->greaterThan(CarbonImmutable::instance($after->arrived_at))) {
+            throw new DomainException("The bus reached the next stop at {$after->arrived_at->format('g:i A')}, so it cannot have arrived here later.");
+        }
+
+        if ($at->lessThan(CarbonImmutable::instance($trip->started_at)->startOfMinute())) {
+            throw new DomainException("The trip started at {$trip->started_at->format('g:i A')}.");
+        }
+
+        $scheduled = $tripStop->scheduledAt();
+        $tripStop->update([
+            'arrived_at' => $at,
+            'delay_minutes' => $scheduled ? (int) $scheduled->diffInMinutes($at, false) : null,
+        ]);
+
+        return $this->checkAndRaiseDelayAlert($tripStop, $now);
+    }
+
     public function checkAndRaiseDelayAlert(TripStop $tripStop, ?CarbonInterface $now = null): ?Alert
     {
         if (! $tripStop->isDelayed()) {

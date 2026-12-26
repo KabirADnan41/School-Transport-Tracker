@@ -30,6 +30,9 @@
 
         @if ($canOperate)
             <div class="flex gap-2">
+                @if (auth()->id() === $trip->driver_id && in_array($trip->status, ['scheduled', 'in_progress'], true))
+                    <a href="{{ route('trips.drive', $trip) }}" class="rounded-lg bg-gray-900 px-4 py-2 text-sm font-semibold text-amber-300 hover:bg-gray-800">Open driver mode</a>
+                @endif
                 @if ($trip->status === \App\Models\Trip::STATUS_SCHEDULED)
                     <form method="POST" action="{{ route('trips.start', $trip) }}">
                         @csrf
@@ -46,6 +49,28 @@
         @endif
     </div>
 
+    @if (auth()->id() === $trip->driver_id && in_array($trip->status, ['scheduled', 'in_progress'], true))
+        <a href="{{ route('trips.drive', $trip) }}"
+           class="flex items-center justify-between gap-4 rounded-xl border-4 border-gray-900 bg-amber-400 px-5 py-4 font-bold text-gray-900 shadow hover:bg-amber-300">
+            <span>
+                <span class="block text-lg">📍 Share your location: open driver mode</span>
+                <span class="block text-sm font-medium">Your live location, the bus on the map, "Centre on me" and the Arrived button are there. This page does not send your location.</span>
+            </span>
+            <span class="text-2xl" aria-hidden="true">→</span>
+        </a>
+    @endif
+
+    <section data-live-trip data-url="{{ route('trips.live', $trip) }}" class="overflow-hidden rounded-xl bg-white shadow">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 px-6 py-4">
+            <h2 class="font-semibold">Live location</h2>
+            <p class="text-xs text-gray-500" data-live-updated>Loading…</p>
+        </div>
+        <div class="grid lg:grid-cols-3">
+            <div data-live-map class="h-72 lg:col-span-2 lg:h-80" role="img" aria-label="Map of the bus and its stops"></div>
+            <div class="p-6" data-live-summary aria-live="polite"></div>
+        </div>
+    </section>
+
     <section class="rounded-xl bg-white shadow">
         <h2 class="border-b border-gray-100 px-6 py-4 font-semibold">Stops</h2>
         <div class="overflow-x-auto">
@@ -55,6 +80,7 @@
                         <th class="px-4 py-3">#</th>
                         <th class="px-4 py-3">Stop</th>
                         <th class="px-4 py-3">Scheduled</th>
+                        <th class="px-4 py-3">Expected</th>
                         <th class="px-4 py-3">Reached</th>
                         <th class="px-4 py-3">Delay</th>
                         @if ($canOperate && $running)<th class="px-4 py-3"><span class="sr-only">Action</span></th>@endif
@@ -66,6 +92,7 @@
                             <td class="px-4 py-3 tabular-nums text-gray-500">{{ $tripStop->stop_order }}</td>
                             <td class="px-4 py-3 font-medium">{{ $tripStop->stop->name }}</td>
                             <td class="px-4 py-3 tabular-nums">{{ $tripStop->scheduledAt()?->format('g:i A') ?? '—' }}</td>
+                            <td class="px-4 py-3 tabular-nums" data-expected-for="{{ $tripStop->id }}">{{ $tripStop->arrived_at ? '—' : ($expected[$tripStop->id] ?? '—') }}</td>
                             <td class="px-4 py-3 tabular-nums">{{ $tripStop->arrived_at?->format('g:i A') ?? '—' }}</td>
                             <td class="px-4 py-3">
                                 @if ($tripStop->delay_minutes === null)
@@ -89,6 +116,18 @@
                                                        title="Leave empty to use the current time">
                                             </label>
                                             <button class="rounded-lg bg-gray-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-gray-700">Mark reached</button>
+                                        </form>
+                                    @else
+                                        {{-- Correcting an arrival recalculates the expected time of every later stop. --}}
+                                        <form method="POST" action="{{ route('trip-stops.arrival.update', $tripStop) }}" class="flex items-center justify-end gap-2">
+                                            @csrf
+                                            @method('PATCH')
+                                            <label class="text-xs text-gray-500">
+                                                <span class="sr-only">Correct the arrival time at {{ $tripStop->stop->name }}</span>
+                                                <input type="time" name="arrived_time" value="{{ $tripStop->arrived_at->format('H:i') }}" required
+                                                       class="rounded-lg border border-gray-300 px-2 py-1 text-sm">
+                                            </label>
+                                            <button class="rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-semibold hover:bg-gray-100">Change time</button>
                                         </form>
                                     @endunless
                                 </td>
@@ -143,4 +182,6 @@
         </section>
     @endif
 </div>
+
+@include('partials.leaflet')
 @endsection
