@@ -53,6 +53,91 @@
         @endif
     </div>
 
+    @if (! $isAdmin && $balance > 0)
+        @php
+            $sandbox = config('transport.billing.gateway.driver') === 'sandbox';
+            $field = 'mt-1 w-full rounded-lg border border-gray-300 px-3 py-2';
+            $picked = old('method', 'bkash');
+        @endphp
+        <section class="rounded-xl bg-white p-6 shadow">
+            <h2 class="font-semibold">Pay online</h2>
+            @if ($sandbox)
+                <p class="mt-2 rounded-lg bg-amber-50 p-3 text-xs text-amber-900">
+                    <strong>Test mode:</strong> no real money moves. bKash / Nagad: PIN <code>12345</code>, the code is shown on the next page.
+                    Cards: <code>4242 4242 4242 4242</code> works, <code>4000 0000 0000 0002</code> is declined. Any future expiry, any 3-digit security code.
+                </p>
+            @endif
+            <form method="POST" action="{{ route('invoices.pay', $invoice) }}" class="mt-4 space-y-4" id="pay-form" autocomplete="off">
+                @csrf
+                <input type="hidden" name="request_token" value="{{ \Illuminate\Support\Str::uuid() }}">
+                <fieldset class="grid gap-2 sm:grid-cols-3">
+                    <legend class="sr-only">Payment method</legend>
+                    @foreach (['bkash' => 'bKash', 'nagad' => 'Nagad', 'card' => 'Visa / Mastercard'] as $key => $label)
+                        <label class="flex cursor-pointer items-center gap-2 rounded-lg border border-gray-300 px-3 py-2 text-sm has-[:checked]:border-amber-500 has-[:checked]:bg-amber-50">
+                            <input type="radio" name="method" value="{{ $key }}" @checked($picked === $key) class="accent-amber-600">
+                            <span class="font-medium">{{ $label }}</span>
+                        </label>
+                    @endforeach
+                </fieldset>
+
+                <label class="block text-sm sm:max-w-xs">
+                    <span class="font-medium">Amount (BDT)</span>
+                    <input type="number" name="amount" step="0.01" min="0.01" max="{{ $balance }}" value="{{ old('amount', $balance) }}" required class="{{ $field }}">
+                </label>
+
+                <div data-pay-section="wallet" class="grid gap-4 sm:grid-cols-2">
+                    <label class="block text-sm">
+                        <span class="font-medium">Your <span data-wallet-name>bKash</span> number</span>
+                        <input type="tel" name="mobile" value="{{ old('mobile') }}" placeholder="01XXXXXXXXX" inputmode="numeric" class="{{ $field }}">
+                        <span class="mt-1 block text-xs text-gray-500">A confirmation code is sent to this number.</span>
+                    </label>
+                </div>
+
+                <div data-pay-section="card" class="grid gap-4 sm:grid-cols-2">
+                    <label class="block text-sm">
+                        <span class="font-medium">Card type</span>
+                        <select name="card_type" class="{{ $field }}">
+                            <option value="debit" @selected(old('card_type') === 'debit')>Debit card</option>
+                            <option value="credit" @selected(old('card_type') === 'credit')>Credit card</option>
+                        </select>
+                    </label>
+                    <label class="block text-sm">
+                        <span class="font-medium">Name on card</span>
+                        <input type="text" name="card_name" value="{{ old('card_name') }}" autocomplete="cc-name" class="{{ $field }}">
+                    </label>
+                    <label class="block text-sm sm:col-span-2">
+                        <span class="font-medium">Card number</span>
+                        <input type="text" name="card_number" inputmode="numeric" autocomplete="cc-number" placeholder="1234 5678 9012 3456" maxlength="23" class="{{ $field }}">
+                    </label>
+                    <label class="block text-sm">
+                        <span class="font-medium">Expiry (MM/YY)</span>
+                        <input type="text" name="card_expiry" autocomplete="cc-exp" placeholder="MM/YY" maxlength="7" class="{{ $field }}">
+                    </label>
+                    <label class="block text-sm">
+                        <span class="font-medium">Security code</span>
+                        <input type="password" name="card_cvv" inputmode="numeric" autocomplete="cc-csc" maxlength="3" class="{{ $field }}">
+                    </label>
+                </div>
+
+                <button class="rounded-lg bg-amber-500 px-5 py-2.5 text-sm font-semibold text-gray-900 hover:bg-amber-400">Pay now</button>
+            </form>
+        </section>
+        <script>
+            (function () {
+                const form = document.getElementById('pay-form');
+                const names = { bkash: 'bKash', nagad: 'Nagad' };
+                function sync() {
+                    const method = form.querySelector('input[name=method]:checked').value;
+                    form.querySelector('[data-pay-section=wallet]').hidden = method === 'card';
+                    form.querySelector('[data-pay-section=card]').hidden = method !== 'card';
+                    form.querySelector('[data-wallet-name]').textContent = names[method] || '';
+                }
+                form.addEventListener('change', sync);
+                sync();
+            })();
+        </script>
+    @endif
+
     @if ($isAdmin && $balance > 0)
         <section class="rounded-xl bg-white p-6 shadow">
             <h2 class="font-semibold">Record a payment</h2>

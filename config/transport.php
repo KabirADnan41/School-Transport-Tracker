@@ -114,6 +114,17 @@ return [
 
         'payment_methods' => ['cash', 'bkash', 'nagad', 'bank', 'card'],
 
+        // Online payments by guardians. The sandbox gateway moves no real money and is
+        // refused in production; a real bKash / Nagad / card gateway implements
+        // App\Services\Gateways\PaymentGateway and is selected here.
+        'gateway' => [
+            'driver' => env('PAYMENT_GATEWAY', 'sandbox'),
+            'attempt_minutes' => 10,
+            'max_tries' => 3,             // wrong code / PIN tries in total for one payment (a new code does not reset them)
+            'max_resends' => 3,           // new codes per payment
+            'max_attempts_per_hour' => 6, // payments one guardian can start for one invoice in an hour
+        ],
+
         // How people say each method, for messages.
         'method_labels' => ['bkash' => 'bKash', 'nagad' => 'Nagad', 'bank' => 'bank', 'card' => 'card'],
 

@@ -20,5 +20,6 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->redirectUsersTo('/dashboard');
     })
     ->withExceptions(function (Exceptions $exceptions): void {
-        //
+        // Never put payment details back into the session when a form is redisplayed.
+        $exceptions->dontFlash(['card_number', 'card_expiry', 'card_cvv', 'pin', 'code']);
     })->create();
