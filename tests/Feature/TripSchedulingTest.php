@@ -108,7 +108,7 @@ class TripSchedulingTest extends TestCase
     {
         $trip = $this->startedMorningTrip('06:58');
 
-        $alert = $this->trips->recordStopArrival($trip->tripStops[0], $this->at('07:03'));
+        $alert = $this->trips->recordStopArrival($trip->tripStops[0], $this->at('07:03'), $this->at('07:03'));
 
         $this->assertNull($alert);
         $this->assertSame(3, $trip->tripStops[0]->fresh()->delay_minutes);
@@ -119,7 +119,7 @@ class TripSchedulingTest extends TestCase
     {
         $trip = $this->startedMorningTrip('07:20');
 
-        $alert = $this->trips->recordStopArrival($trip->tripStops[0], $this->at('07:24'));
+        $alert = $this->trips->recordStopArrival($trip->tripStops[0], $this->at('07:24'), $this->at('07:24'));
 
         $this->assertNotNull($alert);
         $this->assertSame(24, $alert->delay_minutes);
@@ -131,10 +131,10 @@ class TripSchedulingTest extends TestCase
     public function test_delay_alert_notifies_dispatch_and_guardians_of_upcoming_stops_only(): void
     {
         $trip = $this->startedMorningTrip('07:00');
-        $this->trips->recordStopArrival($trip->tripStops[0], $this->at('07:01'));
+        $this->trips->recordStopArrival($trip->tripStops[0], $this->at('07:01'), $this->at('07:01'));
 
         // Lalmatia (stop 2) is reached 15 min late: Tanvir's children board here, Farhana's daughter boards later at Shyamoli.
-        $this->trips->recordStopArrival($trip->tripStops[1], $this->at('07:25'));
+        $this->trips->recordStopArrival($trip->tripStops[1], $this->at('07:25'), $this->at('07:25'));
 
         $this->assertTrue(Notification::where('user_id', $this->user('dispatcher@example.com')->id)->where('type', 'delay_alert')->exists());
         $this->assertTrue(Notification::where('user_id', $this->user('guardian@example.com')->id)->where('type', 'bus_delay')->exists());
@@ -142,8 +142,8 @@ class TripSchedulingTest extends TestCase
 
         // Stop 4 only: Tanvir's children are already on board, so only Farhana is told.
         Notification::query()->delete();
-        $this->trips->recordStopArrival($trip->tripStops[2], $this->at('07:31'));
-        $this->trips->recordStopArrival($trip->tripStops[3], $this->at('08:05'));
+        $this->trips->recordStopArrival($trip->tripStops[2], $this->at('07:31'), $this->at('07:31'));
+        $this->trips->recordStopArrival($trip->tripStops[3], $this->at('08:05'), $this->at('08:05'));
 
         $this->assertFalse(Notification::where('user_id', $this->user('guardian@example.com')->id)->where('type', 'bus_delay')->exists());
         $this->assertTrue(Notification::where('user_id', $this->user('guardian2@example.com')->id)->where('type', 'bus_delay')->exists());
@@ -152,9 +152,9 @@ class TripSchedulingTest extends TestCase
     public function test_delay_carried_over_from_an_earlier_stop_is_identified(): void
     {
         $trip = $this->startedMorningTrip('07:00');
-        $this->trips->recordStopArrival($trip->tripStops[0], $this->at('07:15'));
+        $this->trips->recordStopArrival($trip->tripStops[0], $this->at('07:15'), $this->at('07:15'));
 
-        $alert = $this->trips->recordStopArrival($trip->tripStops[1], $this->at('07:26'));
+        $alert = $this->trips->recordStopArrival($trip->tripStops[1], $this->at('07:26'), $this->at('07:26'));
 
         $this->assertSame('carried_over', $alert->causes[0]['code']);
     }
@@ -162,7 +162,7 @@ class TripSchedulingTest extends TestCase
     public function test_heavy_traffic_and_a_stationary_bus_are_detected_from_gps(): void
     {
         $trip = $this->startedMorningTrip('07:00');
-        $this->trips->recordStopArrival($trip->tripStops[0], $this->at('07:00'));
+        $this->trips->recordStopArrival($trip->tripStops[0], $this->at('07:00'), $this->at('07:00'));
 
         foreach (['07:02' => 4, '07:06' => 1, '07:10' => 0, '07:14' => 1, '07:18' => 5, '07:22' => 3] as $time => $speed) {
             LocationPing::create([
@@ -171,7 +171,7 @@ class TripSchedulingTest extends TestCase
             ]);
         }
 
-        $alert = $this->trips->recordStopArrival($trip->tripStops[1], $this->at('07:25'));
+        $alert = $this->trips->recordStopArrival($trip->tripStops[1], $this->at('07:25'), $this->at('07:25'));
         $codes = array_column($alert->causes, 'code');
 
         $this->assertContains('slow_traffic', $codes);
@@ -187,7 +187,7 @@ class TripSchedulingTest extends TestCase
             'category' => 'breakdown', 'description' => 'Flat tyre near Dhanmondi 27', 'status' => Incident::STATUS_OPEN,
         ]);
 
-        $alert = $this->trips->recordStopArrival($trip->tripStops[0], $this->at('07:30'));
+        $alert = $this->trips->recordStopArrival($trip->tripStops[0], $this->at('07:30'), $this->at('07:30'));
 
         $this->assertContains('incident', array_column($alert->causes, 'code'));
     }
@@ -204,8 +204,8 @@ class TripSchedulingTest extends TestCase
         }
 
         $trip = $this->startedMorningTrip('07:00');
-        $this->trips->recordStopArrival($trip->tripStops[0], $this->at('07:00'));
-        $alert = $this->trips->recordStopArrival($trip->tripStops[1], $this->at('07:22'));
+        $this->trips->recordStopArrival($trip->tripStops[0], $this->at('07:00'), $this->at('07:00'));
+        $alert = $this->trips->recordStopArrival($trip->tripStops[1], $this->at('07:22'), $this->at('07:22'));
 
         $this->assertContains('recurring', array_column($alert->causes, 'code'));
     }
@@ -235,7 +235,7 @@ class TripSchedulingTest extends TestCase
     public function test_overdue_check_flags_a_running_bus_that_has_not_reached_its_next_stop(): void
     {
         $trip = $this->startedMorningTrip('07:00');
-        $this->trips->recordStopArrival($trip->tripStops[0], $this->at('07:00'));
+        $this->trips->recordStopArrival($trip->tripStops[0], $this->at('07:00'), $this->at('07:00'));
 
         // Lalmatia is due at 07:10, so at 07:15 the bus is only 5 min behind: no alert yet.
         $this->trips->detectOverdueStops($this->at('07:15'));
@@ -271,6 +271,7 @@ class TripSchedulingTest extends TestCase
     {
         $trip = $this->startedMorningTrip('07:00');
         $tripStop = $trip->tripStops[0];
+        Carbon::setTestNow(Carbon::parse('2026-11-16 07:31:00')); // the bus reached the stop at 07:30
 
         $this->actingAs($this->user('driver2@example.com'))
             ->post(route('trip-stops.arrive', $tripStop), ['arrived_time' => '07:30'])
