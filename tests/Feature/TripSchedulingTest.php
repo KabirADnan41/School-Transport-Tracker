@@ -33,6 +33,9 @@ class TripSchedulingTest extends TestCase
         Carbon::setTestNow(Carbon::parse('2026-11-16 05:00:00'));
         CarbonImmutable::setTestNow(Carbon::now());
 
+        // These tests cover scheduling and delays; the checklist gate has its own tests (PreTripChecklistTest).
+        config(['transport.require_checklist' => false]);
+
         $this->seed();
         $this->provider = Provider::firstOrFail();
         $this->trips = app(TripService::class);

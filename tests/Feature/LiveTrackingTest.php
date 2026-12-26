@@ -32,6 +32,9 @@ class LiveTrackingTest extends TestCase
     {
         parent::setUp();
 
+        // These tests cover live tracking; the checklist gate has its own tests (PreTripChecklistTest).
+        config(['transport.require_checklist' => false]);
+
         $this->at('2026-11-16 05:00:00');
         $this->seed();
         $this->trips = app(TripService::class);

@@ -30,6 +30,9 @@
 
         @if ($canOperate)
             <div class="flex gap-2">
+                @if (auth()->id() === $trip->driver_id || auth()->user()->hasRole(\App\Models\User::ROLE_ADMIN, \App\Models\User::ROLE_DISPATCHER))
+                    <a href="{{ route('trips.checklist.index', $trip) }}" class="rounded-lg border border-gray-300 px-4 py-2 text-sm font-semibold hover:bg-gray-100">Safety checklist</a>
+                @endif
                 @if (auth()->id() === $trip->driver_id && in_array($trip->status, ['scheduled', 'in_progress'], true))
                     <a href="{{ route('trips.drive', $trip) }}" class="rounded-lg bg-gray-900 px-4 py-2 text-sm font-semibold text-amber-300 hover:bg-gray-800">Open driver mode</a>
                 @endif
