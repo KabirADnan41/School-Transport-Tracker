@@ -41,4 +41,35 @@ class TripStopController extends Controller
 
         return back()->with('status', $message);
     }
+
+    /** Change a stop's recorded arrival time; expected times for the stops after it follow. */
+    public function updateArrival(Request $request, TripStop $tripStop): RedirectResponse
+    {
+        $trip = $tripStop->trip;
+        abort_unless($trip->canBeOperatedBy($request->user()), 403);
+
+        $data = $request->validate(['arrived_time' => ['required', 'date_format:H:i']]);
+        $arrivedAt = CarbonImmutable::parse($trip->trip_date->toDateString().' '.$data['arrived_time']);
+
+        try {
+            $alert = $this->trips->correctStopArrival($tripStop, $arrivedAt);
+        } catch (DomainException $e) {
+            return back()->withErrors(['arrived_time' => $e->getMessage()]);
+        }
+
+        $tripStop->refresh()->load('stop');
+        $delay = (int) $tripStop->delay_minutes;
+        $timing = match (true) {
+            $delay > 0 => "{$delay} min late",
+            $delay < 0 => abs($delay).' min early',
+            default => 'on time',
+        };
+
+        $message = "Arrival at {$tripStop->stop->name} changed to {$tripStop->arrived_at->format('g:i A')} ({$timing}). Expected times for the next stops were updated.";
+        if ($alert) {
+            $message .= " A {$alert->severity} delay alert is open.";
+        }
+
+        return back()->with('status', $message);
+    }
 }
