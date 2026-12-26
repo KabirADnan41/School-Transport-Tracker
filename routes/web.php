@@ -61,6 +61,7 @@ Route::middleware('auth')->group(function () {
     Route::get('trips/{trip}/live', [LocationController::class, 'live'])->middleware('throttle:60,1')->name('trips.live');
     Route::post('trips/{trip}/location', [LocationController::class, 'store'])->middleware('throttle:30,1')->name('trips.location.store');
     Route::post('trip-stops/{tripStop}/arrive', [TripStopController::class, 'markArrived'])->name('trip-stops.arrive');
+    Route::patch('trip-stops/{tripStop}/arrival', [TripStopController::class, 'updateArrival'])->name('trip-stops.arrival.update');
     Route::resource('alerts', AlertController::class)->only(['index']);
 
     Route::middleware('role:admin,dispatcher')->group(function () {

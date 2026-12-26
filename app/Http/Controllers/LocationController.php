@@ -31,6 +31,7 @@ class LocationController extends Controller
             'trip' => $trip,
             'next' => $this->progress->nextStop($trip),
             'delay' => $this->progress->currentDelay($trip),
+            'expected' => $this->progress->expectedTimes($trip),
             'pingSeconds' => config('transport.tracking.ping_seconds'),
         ]);
     }

@@ -117,6 +117,18 @@
                                             </label>
                                             <button class="rounded-lg bg-gray-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-gray-700">Mark reached</button>
                                         </form>
+                                    @else
+                                        {{-- Correcting an arrival recalculates the expected time of every later stop. --}}
+                                        <form method="POST" action="{{ route('trip-stops.arrival.update', $tripStop) }}" class="flex items-center justify-end gap-2">
+                                            @csrf
+                                            @method('PATCH')
+                                            <label class="text-xs text-gray-500">
+                                                <span class="sr-only">Correct the arrival time at {{ $tripStop->stop->name }}</span>
+                                                <input type="time" name="arrived_time" value="{{ $tripStop->arrived_at->format('H:i') }}" required
+                                                       class="rounded-lg border border-gray-300 px-2 py-1 text-sm">
+                                            </label>
+                                            <button class="rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-semibold hover:bg-gray-100">Change time</button>
+                                        </form>
                                     @endunless
                                 </td>
                             @endif

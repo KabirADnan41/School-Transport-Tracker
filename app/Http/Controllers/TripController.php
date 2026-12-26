@@ -60,9 +60,7 @@ class TripController extends Controller
                 ->groupBy('stop_id');
 
         // F9: expected time = scheduled time + current delay.
-        $delay = $this->progress->currentDelay($trip);
-        $expected = $trip->tripStops
-            ->mapWithKeys(fn ($s) => [$s->id => $this->progress->expectedAt($s, $delay)?->format('g:i A')]);
+        $expected = $this->progress->expectedTimes($trip)->map(fn ($time) => $time?->format('g:i A'));
 
         return view('trips.show', [
             'trip' => $trip,
@@ -95,11 +93,11 @@ class TripController extends Controller
             $this->trips->startTrip($trip);
         } catch (DomainException $e) {
             return back()->withErrors(['trip' => $e->getMessage()]);
+        }
+
         // The driver's location is only shared from driver mode, so take them there.
         if ($request->user()->id === $trip->driver_id) {
             return redirect()->route('trips.drive', $trip)->with('status', 'Trip started. Keep this page open to share your location.');
-        }
-
         }
 
         return back()->with('status', 'Trip started.');

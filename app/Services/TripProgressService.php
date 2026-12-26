@@ -18,38 +18,65 @@ use Carbon\CarbonInterface;
 class TripProgressService
 {
     /**
-     * Minutes the bus is currently running late (never negative).
+     * Minutes the bus is running behind its timetable: positive = late,
+     * negative = early.
      *
-     * It is the larger of the delay at the last stop reached and how far past
-     * its scheduled time the next stop already is.
+     * It follows the most recent arrival (so every new or corrected arrival
+     * time moves the stops after it), and grows while the bus is already past
+     * the scheduled time of its next stop.
      */
     public function currentDelay(Trip $trip, ?CarbonInterface $now = null): int
     {
+        $delay = (int) $this->lastReached($trip)?->delay_minutes;
+
         if (! in_array($trip->status, [Trip::STATUS_SCHEDULED, Trip::STATUS_IN_PROGRESS], true)) {
-            return max(0, (int) $this->lastReached($trip)?->delay_minutes);
+            return $delay;
         }
 
         $now = CarbonImmutable::instance($now ?? now());
-        $delay = (int) $this->lastReached($trip)?->delay_minutes;
-
-        $next = $this->nextStop($trip);
-        $scheduled = $next?->scheduledAt();
+        $scheduled = $this->nextStop($trip)?->scheduledAt();
 
         if ($scheduled && $now->greaterThan($scheduled)) {
             $delay = max($delay, (int) $scheduled->diffInMinutes($now));
         }
 
-        return max(0, $delay);
+        return $delay;
     }
 
-    /** Expected arrival at a stop: the actual time if reached, otherwise scheduled + current delay. */
-    public function expectedAt(TripStop $tripStop, int $delay): ?CarbonImmutable
+    /**
+     * Expected arrival at a stop: the actual time once reached, otherwise the
+     * scheduled time plus the current delay. A stop the bus has not reached
+     * is never expected earlier than now.
+     */
+    public function expectedAt(TripStop $tripStop, int $delay, ?CarbonInterface $now = null): ?CarbonImmutable
     {
         if ($tripStop->arrived_at) {
             return CarbonImmutable::instance($tripStop->arrived_at);
         }
 
-        return $tripStop->scheduledAt()?->addMinutes($delay);
+        $expected = $tripStop->scheduledAt()?->addMinutes($delay);
+
+        if ($expected && $now && $expected->lessThan($now)) {
+            return CarbonImmutable::instance($now)->startOfMinute();
+        }
+
+        return $expected;
+    }
+
+    /**
+     * Expected time of every stop on the trip, keyed by trip-stop id.
+     *
+     * @return \Illuminate\Support\Collection<int, CarbonImmutable|null>
+     */
+    public function expectedTimes(Trip $trip, ?CarbonInterface $now = null)
+    {
+        $now = CarbonImmutable::instance($now ?? now());
+        $running = in_array($trip->status, [Trip::STATUS_SCHEDULED, Trip::STATUS_IN_PROGRESS], true);
+        $delay = $this->currentDelay($trip, $now);
+
+        return $trip->tripStops->mapWithKeys(fn (TripStop $s) => [
+            $s->id => $running || $s->arrived_at ? $this->expectedAt($s, $delay, $running ? $now : null) : null,
+        ]);
     }
 
     /** How many stops the bus still has to reach before (and including) this one; 0 once reached. */
@@ -78,9 +105,10 @@ class TripProgressService
         $delay = $this->currentDelay($trip, $now);
         $current = $this->lastReached($trip);
         $next = $running ? $this->nextStop($trip) : null;
+        $times = $this->expectedTimes($trip, $now);
 
-        $stops = $trip->tripStops->map(function (TripStop $s) use ($trip, $delay, $next, $running) {
-            $expected = $running || $s->arrived_at ? $this->expectedAt($s, $delay) : null;
+        $stops = $trip->tripStops->map(function (TripStop $s) use ($trip, $next, $times) {
+            $expected = $times[$s->id];
 
             return [
                 'id' => $s->id,
@@ -109,13 +137,13 @@ class TripProgressService
             ],
             'delay_minutes' => $delay,
             'current_stop' => $current ? ['name' => $current->stop->name, 'order' => $current->stop_order, 'arrived' => $current->arrived_at->format('g:i A')] : null,
-            'next_stop' => $next ? ['name' => $next->stop->name, 'order' => $next->stop_order, 'expected' => $this->expectedAt($next, $delay)?->format('g:i A')] : null,
+            'next_stop' => $next ? ['name' => $next->stop->name, 'order' => $next->stop_order, 'expected' => $times[$next->id]?->format('g:i A')] : null,
             'stops_total' => $trip->tripStops->count(),
             'stops_reached' => $trip->tripStops->whereNotNull('arrived_at')->count(),
             'location' => $this->location($trip, $now),
             'trail' => $this->trail($trip),
             'stops' => $stops,
-            'children' => $this->children($trip, $viewer, $delay),
+            'children' => $this->children($trip, $viewer, $times),
             'refresh_seconds' => config('transport.tracking.refresh_seconds'),
             'generated_at' => $now->format('g:i:s A'),
         ];
@@ -170,7 +198,7 @@ class TripProgressService
      *
      * @return list<array<string, mixed>>
      */
-    private function children(Trip $trip, User $viewer, int $delay): array
+    private function children(Trip $trip, User $viewer, $times): array
     {
         if (! $viewer->hasRole(User::ROLE_GUARDIAN) || ! $viewer->guardian) {
             return [];
@@ -181,7 +209,7 @@ class TripProgressService
             ->whereIn('students.status', [Student::STATUS_ACTIVE, Student::STATUS_SUSPENDED])
             ->orderBy('students.name')
             ->get()
-            ->map(function (Student $student) use ($trip, $delay) {
+            ->map(function (Student $student) use ($trip, $times) {
                 $tripStop = $trip->tripStops->firstWhere('stop_id', $student->stop_id);
 
                 return [
@@ -190,7 +218,7 @@ class TripProgressService
                     'stop' => $tripStop?->stop->name,
                     'stop_id' => $tripStop?->id,
                     'stops_away' => $tripStop ? $this->stopsAway($trip, $tripStop) : null,
-                    'expected' => $tripStop ? $this->expectedAt($tripStop, $delay)?->format('g:i A') : null,
+                    'expected' => $tripStop ? $times[$tripStop->id]?->format('g:i A') : null,
                     'reached' => (bool) $tripStop?->arrived_at,
                 ];
             })

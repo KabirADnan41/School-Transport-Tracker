@@ -70,8 +70,11 @@
                     <p class="text-2xl font-bold">{{ $next->stop->name }}</p>
                     <p class="text-sm text-gray-700">
                         Scheduled {{ $next->scheduledAt()?->format('g:i A') ?? '—' }}
+                        · expected <strong>{{ $expected[$next->id]?->format('g:i A') ?? '—' }}</strong>
                         @if ($delay > 0)
                             · <span class="font-semibold text-orange-700">running {{ $delay }} min late</span>
+                        @elseif ($delay < 0)
+                            · <span class="font-semibold text-green-700">{{ abs($delay) }} min early</span>
                         @endif
                     </p>
                 </div>
@@ -93,9 +96,37 @@
 
             <ol class="divide-y divide-gray-100 text-sm">
                 @foreach ($trip->tripStops as $s)
-                    <li class="flex items-center justify-between gap-3 py-2">
-                        <span @class(['font-bold' => $next?->is($s), 'text-gray-400' => $s->arrived_at])>{{ $s->stop_order }}. {{ $s->stop->name }}</span>
-                        <span class="tabular-nums text-gray-600">{{ $s->arrived_at ? '✓ '.$s->arrived_at->format('g:i A') : $s->scheduledAt()?->format('g:i A') }}</span>
+                    @php
+                        $scheduledText = $s->scheduledAt()?->format('g:i A');
+                        $expectedText = $expected[$s->id]?->format('g:i A');
+                    @endphp
+                    <li class="py-2">
+                        <div class="flex items-center justify-between gap-3">
+                            <span @class(['font-bold' => $next?->is($s), 'text-gray-400' => $s->arrived_at])>{{ $s->stop_order }}. {{ $s->stop->name }}</span>
+                            <span class="text-right tabular-nums text-gray-600">
+                                @if ($s->arrived_at)
+                                    ✓ {{ $s->arrived_at->format('g:i A') }}
+                                @elseif ($expectedText && $expectedText !== $scheduledText)
+                                    <span class="text-gray-400 line-through">{{ $scheduledText }}</span>
+                                    <span class="font-semibold text-gray-900">expected {{ $expectedText }}</span>
+                                @else
+                                    {{ $scheduledText }}
+                                @endif
+                            </span>
+                        </div>
+                        @if ($s->arrived_at && $running)
+                            <details class="mt-1 text-xs">
+                                <summary class="cursor-pointer text-gray-500 hover:text-gray-800">Wrong time? Change it</summary>
+                                <form method="POST" action="{{ route('trip-stops.arrival.update', $s) }}" class="mt-2 flex items-center gap-2">
+                                    @csrf
+                                    @method('PATCH')
+                                    <label class="sr-only" for="arrived-{{ $s->id }}">Arrival time at {{ $s->stop->name }}</label>
+                                    <input id="arrived-{{ $s->id }}" type="time" name="arrived_time" value="{{ $s->arrived_at->format('H:i') }}" required
+                                           class="rounded-lg border border-gray-300 px-2 py-1 text-sm">
+                                    <button class="rounded-lg bg-gray-900 px-3 py-1.5 font-semibold text-white hover:bg-gray-700">Save</button>
+                                </form>
+                            </details>
+                        @endif
                     </li>
                 @endforeach
             </ol>
@@ -110,12 +141,15 @@
 document.addEventListener('DOMContentLoaded', function () {
     'use strict';
 
+    const RUNNING = @json($running); // location is only sent while the trip is running
     const PING_MS = {{ $pingSeconds }} * 1000;
     const URL_ = @json(route('trips.location.store', $trip));
     const TOKEN = @json(csrf_token());
     const SIM_KEY = 'simulate-gps-trip-{{ $trip->id }}';
     // Stop coordinates in trip order, and the index of the last stop reached.
     const STOPS = @json($trip->tripStops->map(fn ($s) => [$s->stop->latitude, $s->stop->longitude])->values());
+    const STOP_NAMES = @json($trip->tripStops->map(fn ($s) => $s->stop_order.'. '.$s->stop->name)->values());
+    const REACHED = {{ $reached }};
     const LAST_REACHED = {{ max(0, $reached - 1) }};
     const TICKS_PER_SEGMENT = 6; // about one minute between stops at 10 s per fix
 
@@ -125,45 +159,8 @@ document.addEventListener('DOMContentLoaded', function () {
     const simulate = document.getElementById('simulate');
 
     let latest = null;
-    let simTick = 0;
-
-    document.getElementById('recenter').addEventListener('click', () => {
-        const target = me ? me.getLatLng() : null;
-        if (target && map) map.setView(target, 16);
-    });
-
-    function show(state, text, more) {
-        dot.className = 'h-3.5 w-3.5 rounded-full ' + ({ ok: 'bg-green-500 animate-pulse', wait: 'bg-amber-400', error: 'bg-red-500' }[state]);
-        status.textContent = text;
-        if (more !== undefined) detail.textContent = more;
-    }
-
-    // Moves from the last stop reached towards the next one, then waits there for "Arrived".
-    function simulatedFix() {
-    const RUNNING = @json($running); // location is only sent while the trip is running
-        const from = STOPS[LAST_REACHED];
-        const to = STOPS[Math.min(LAST_REACHED + 1, STOPS.length - 1)];
-        if (!from || !to) return null;
-        simTick = Math.min(simTick + 1, TICKS_PER_SEGMENT);
-        const f = simTick / TICKS_PER_SEGMENT;
-        const jitter = () => (Math.random() - 0.5) * 0.0002;
-    const STOP_NAMES = @json($trip->tripStops->map(fn ($s) => $s->stop_order.'. '.$s->stop->name)->values());
-    const REACHED = {{ $reached }};
-        return { latitude: from[0] + (to[0] - from[0]) * f + jitter(), longitude: from[1] + (to[1] - from[1]) * f + jitter(), speed_kmh: null };
-    }
-
-    async function send() {
-        const fix = simulating() ? simulatedFix() : latest;
-        if (!fix) {
-            if (!window.isSecureContext) {
-                show('error', 'Location needs a secure page', 'Browsers only share GPS on https:// or on http://127.0.0.1 / localhost. Open the site that way, or tick "Simulate GPS".');
-            } else {
-                show('wait', 'Waiting for GPS…', 'Allow location access when the browser asks, or tick "Simulate GPS" for a demo.');
-            }
-            return;
-        }
     let latestAccuracy = null;
-        try {
+    let simTick = 0;
     let sentFirst = false;
 
     // Map: the stops, plus "you are here" from the browser's location.
@@ -210,13 +207,12 @@ document.addEventListener('DOMContentLoaded', function () {
             map.panTo(pos);
         }
     }
-            const response = await fetch(URL_, {
-                method: 'POST',
-                credentials: 'same-origin',
-                headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': TOKEN },
-                body: JSON.stringify(fix),
-            });
-            const data = await response.json().catch(() => ({}));
+
+    document.getElementById('recenter').addEventListener('click', () => {
+        const target = me ? me.getLatLng() : null;
+        if (target && map) map.setView(target, 16);
+    });
+
     // Real GPS by default: the demo simulation never switches itself on (an
     // older version remembered the tick box, so clear that).
     try { localStorage.removeItem(SIM_KEY); } catch (e) {}
@@ -247,6 +243,47 @@ document.addEventListener('DOMContentLoaded', function () {
         return metres(latest.latitude, latest.longitude, lat, lng) >= noise;
     }
 
+    function show(state, text, more) {
+        dot.className = 'h-3.5 w-3.5 rounded-full ' + ({ ok: 'bg-green-500 animate-pulse', wait: 'bg-amber-400', error: 'bg-red-500' }[state]);
+        status.textContent = text;
+        if (more !== undefined) detail.textContent = more;
+    }
+
+    // Moves from the last stop reached towards the next one, then waits there for "Arrived".
+    function simulatedFix() {
+        const from = STOPS[LAST_REACHED];
+        const to = STOPS[Math.min(LAST_REACHED + 1, STOPS.length - 1)];
+        if (!from || !to) return null;
+        simTick = Math.min(simTick + 1, TICKS_PER_SEGMENT);
+        const f = simTick / TICKS_PER_SEGMENT;
+        const jitter = () => (Math.random() - 0.5) * 0.0002;
+        return { latitude: from[0] + (to[0] - from[0]) * f + jitter(), longitude: from[1] + (to[1] - from[1]) * f + jitter(), speed_kmh: null };
+    }
+
+    async function send() {
+        const fix = simulating() ? simulatedFix() : latest;
+        if (!fix) {
+            if (!window.isSecureContext) {
+                show('error', 'Location needs a secure page', 'Browsers only share GPS on https:// or on http://127.0.0.1 / localhost. Open the site that way, or tick "Simulate GPS".');
+            } else {
+                show('wait', 'Waiting for GPS…', 'Allow location access when the browser asks, or tick "Simulate GPS" for a demo.');
+            }
+            return;
+        }
+        if (simulating()) showOnMap(fix.latitude, fix.longitude);
+        if (!RUNNING) {
+            show('ok', 'Location found', 'Start the trip to share it with guardians and dispatch.');
+            return;
+        }
+        sentFirst = true;
+        try {
+            const response = await fetch(URL_, {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': TOKEN },
+                body: JSON.stringify(fix),
+            });
+            const data = await response.json().catch(() => ({}));
             if (!response.ok) throw new Error(data.message || `HTTP ${response.status}`);
             const speed = data.speed_kmh !== null && data.speed_kmh !== undefined ? ` · ${data.speed_kmh} km/h` : '';
             show('ok', simulating() ? 'Sharing simulated location' : 'Sharing live location',
@@ -353,12 +390,6 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     }
 
-        if (simulating()) showOnMap(fix.latitude, fix.longitude);
-        if (!RUNNING) {
-            show('ok', 'Location found', 'Start the trip to share it with guardians and dispatch.');
-            return;
-        }
-        sentFirst = true;
     // Keep the phone's screen on while driving, where supported.
     if ('wakeLock' in navigator) {
         const lock = () => navigator.wakeLock.request('screen').catch(() => {});

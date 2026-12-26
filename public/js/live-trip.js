@@ -163,7 +163,9 @@
                 ? ''
                 : delay > 0
                     ? `<span class="rounded-full bg-orange-100 px-2.5 py-0.5 text-xs font-semibold text-orange-800">Running ${delay} min late</span>`
-                    : '<span class="rounded-full bg-green-100 px-2.5 py-0.5 text-xs font-semibold text-green-800">On time</span>';
+                    : delay < 0
+                        ? `<span class="rounded-full bg-green-100 px-2.5 py-0.5 text-xs font-semibold text-green-800">Running ${-delay} min early</span>`
+                        : '<span class="rounded-full bg-green-100 px-2.5 py-0.5 text-xs font-semibold text-green-800">On time</span>';
 
             let gps = t.status === 'in_progress'
                 ? '<span class="text-gray-500">No location yet: the bus appears once the driver opens driver mode on their phone</span>'

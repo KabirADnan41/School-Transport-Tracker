@@ -205,7 +205,133 @@ class LiveTrackingTest extends TestCase
             ->assertJsonPath('stops_reached', 2);
     }
 
+    public function test_every_new_arrival_regenerates_the_expected_times_of_the_stops_after_it(): void
+    {
+        $this->at('2026-11-16 07:00:00');
+        $this->trips->startTrip($this->dhanmondi);
+        $guardian = $this->user('guardian2@example.com'); // Rumana, Shyamoli Square (07:30)
+
+        $this->trips->recordStopArrival($this->stop('Dhanmondi 27'), CarbonImmutable::parse('2026-11-16 07:04:00'));
+        $this->at('2026-11-16 07:05:00');
+        $this->actingAs($guardian)->getJson(route('trips.live', $this->dhanmondi))
+            ->assertJsonPath('stops.1.expected', '7:14 AM')
+            ->assertJsonPath('children.0.expected', '7:34 AM');
+
+        // The next arrival is 12 minutes late: everything after it moves again.
+        $this->trips->recordStopArrival($this->stop('Lalmatia Block D'), CarbonImmutable::parse('2026-11-16 07:22:00'));
+        $this->at('2026-11-16 07:23:00');
+        $this->actingAs($guardian)->getJson(route('trips.live', $this->dhanmondi))
+            ->assertJsonPath('delay_minutes', 12)
+            ->assertJsonPath('stops.2.expected', '7:32 AM')
+            ->assertJsonPath('children.0.expected', '7:42 AM')
+            ->assertJsonPath('stops.4.expected', '8:02 AM');
+    }
+
+    public function test_an_early_arrival_brings_the_next_stops_forward_but_never_into_the_past(): void
+    {
+        $this->at('2026-11-16 06:55:00');
+        $this->trips->startTrip($this->dhanmondi);
+        $this->trips->recordStopArrival($this->stop('Dhanmondi 27'), CarbonImmutable::parse('2026-11-16 06:56:00'));
+
+        $this->at('2026-11-16 06:57:00');
+        $this->actingAs($this->user('guardian@example.com'))->getJson(route('trips.live', $this->dhanmondi))
+            ->assertJsonPath('delay_minutes', -4)
+            ->assertJsonPath('children.0.expected', '7:06 AM');
+
+        // At 07:08 the bus has not reached Lalmatia (expected 07:06): it is due now, not in the past.
+        $this->at('2026-11-16 07:08:00');
+        $this->actingAs($this->user('guardian@example.com'))->getJson(route('trips.live', $this->dhanmondi))
+            ->assertJsonPath('children.0.expected', '7:08 AM');
+    }
+
+    public function test_correcting_an_arrival_time_regenerates_the_expected_times(): void
+    {
+        $this->at('2026-11-16 07:00:00');
+        $this->trips->startTrip($this->dhanmondi);
+        $this->trips->recordStopArrival($this->stop('Dhanmondi 27'), CarbonImmutable::parse('2026-11-16 07:02:00'));
+
+        // The driver tapped "Arrived" at 07:02 but the bus really arrived at 07:12.
+        $this->at('2026-11-16 07:13:00');
+        $this->actingAs($this->user('driver@example.com'))
+            ->from(route('trips.drive', $this->dhanmondi))
+            ->patch(route('trip-stops.arrival.update', $this->stop('Dhanmondi 27')), ['arrived_time' => '07:12'])
+            ->assertRedirect(route('trips.drive', $this->dhanmondi))
+            ->assertSessionHas('status', fn ($m) => str_contains($m, '7:12 AM (12 min late)'));
+
+        $this->assertSame(12, $this->stop('Dhanmondi 27')->delay_minutes);
+        $this->assertTrue($this->dhanmondi->alerts()->where('type', 'delay')->exists()); // 12 min crosses the alert threshold
+
+        $this->actingAs($this->user('guardian@example.com'))->getJson(route('trips.live', $this->dhanmondi))
+            ->assertJsonPath('current_stop.arrived', '7:12 AM')
+            ->assertJsonPath('children.0.expected', '7:22 AM');
+
+        // Corrected back to earlier: the expected times follow.
+        $this->actingAs($this->user('dispatcher@example.com'))
+            ->patch(route('trip-stops.arrival.update', $this->stop('Dhanmondi 27')), ['arrived_time' => '07:05']);
+        $this->actingAs($this->user('guardian@example.com'))->getJson(route('trips.live', $this->dhanmondi))
+            ->assertJsonPath('children.0.expected', '7:15 AM');
+    }
+
+    public function test_impossible_arrival_corrections_are_refused(): void
+    {
+        $this->at('2026-11-16 07:00:00');
+        $this->trips->startTrip($this->dhanmondi);
+        $this->trips->recordStopArrival($this->stop('Dhanmondi 27'), CarbonImmutable::parse('2026-11-16 07:03:00'));
+        $this->trips->recordStopArrival($this->stop('Lalmatia Block D'), CarbonImmutable::parse('2026-11-16 07:12:00'));
+        $this->at('2026-11-16 07:15:00');
+        $driver = $this->user('driver@example.com');
+
+        $cases = [
+            ['Lalmatia Block D', '07:01', 'previous stop at 7:03 AM'], // before the previous stop
+            ['Dhanmondi 27', '07:13', 'next stop at 7:12 AM'],        // after the next stop
+            ['Lalmatia Block D', '07:20', 'in the future'],
+            ['Mohammadpur Town Hall', '07:14', 'not been reached'],
+        ];
+
+        foreach ($cases as [$stop, $time, $reason]) {
+            $this->actingAs($driver)
+                ->patch(route('trip-stops.arrival.update', $this->stop($stop)), ['arrived_time' => $time])
+                ->assertSessionHasErrors('arrived_time');
+
+            $this->assertStringContainsString($reason, session('errors')->first('arrived_time'));
+        }
+
+        $this->assertSame('07:12', $this->stop('Lalmatia Block D')->arrived_at->format('H:i'));
+
+        $this->actingAs($this->user('guardian@example.com'))
+            ->patch(route('trip-stops.arrival.update', $this->stop('Lalmatia Block D')), ['arrived_time' => '07:10'])
+            ->assertForbidden();
+    }
+
     // Pages
+
+    public function test_a_driver_who_starts_the_trip_is_taken_to_driver_mode(): void
+    {
+        $this->actingAs($this->user('driver@example.com'))
+            ->from(route('trips.show', $this->dhanmondi))
+            ->post(route('trips.start', $this->dhanmondi))
+            ->assertRedirect(route('trips.drive', $this->dhanmondi));
+
+        // Dispatch starting it on the driver's behalf stays on the page they were on.
+        $gulshan = $this->trip('Gulshan Line');
+        $this->actingAs($this->user('dispatcher@example.com'))
+            ->from(route('trips.show', $gulshan))
+            ->post(route('trips.start', $gulshan))
+            ->assertRedirect(route('trips.show', $gulshan));
+
+        $this->actingAs($this->user('driver@example.com'))->get(route('trips.show', $this->dhanmondi))
+            ->assertSee('open driver mode');
+    }
+
+    public function test_driver_mode_asks_for_location_access_before_the_trip_starts(): void
+    {
+        $this->actingAs($this->user('driver@example.com'))->get(route('trips.drive', $this->dhanmondi))
+            ->assertOk()
+            ->assertSee('Allow location access')
+            ->assertSee('id="driver-map"', false)
+            ->assertSee('Start trip')
+            ->assertDontSee('id="simulate"', false); // simulation is only offered once the trip runs
+    }
 
     public function test_driver_mode_is_only_for_the_trips_driver(): void
     {
@@ -253,31 +379,3 @@ class LiveTrackingTest extends TestCase
         return User::where('email', $email)->firstOrFail();
     }
 }
-    public function test_a_driver_who_starts_the_trip_is_taken_to_driver_mode(): void
-    {
-        $this->actingAs($this->user('driver@example.com'))
-            ->from(route('trips.show', $this->dhanmondi))
-            ->post(route('trips.start', $this->dhanmondi))
-            ->assertRedirect(route('trips.drive', $this->dhanmondi));
-
-        // Dispatch starting it on the driver's behalf stays on the page they were on.
-        $gulshan = $this->trip('Gulshan Line');
-        $this->actingAs($this->user('dispatcher@example.com'))
-            ->from(route('trips.show', $gulshan))
-            ->post(route('trips.start', $gulshan))
-            ->assertRedirect(route('trips.show', $gulshan));
-
-        $this->actingAs($this->user('driver@example.com'))->get(route('trips.show', $this->dhanmondi))
-            ->assertSee('open driver mode');
-    }
-
-    public function test_driver_mode_asks_for_location_access_before_the_trip_starts(): void
-    {
-        $this->actingAs($this->user('driver@example.com'))->get(route('trips.drive', $this->dhanmondi))
-            ->assertOk()
-            ->assertSee('Allow location access')
-            ->assertSee('id="driver-map"', false)
-            ->assertSee('Start trip')
-            ->assertDontSee('id="simulate"', false); // simulation is only offered once the trip runs
-    }
-
