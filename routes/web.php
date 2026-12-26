@@ -118,6 +118,7 @@ Route::middleware('auth')->group(function () {
     // R7: Billing & Dues
     Route::resource('invoices', InvoiceController::class)->only(['index', 'store', 'show']);
     Route::resource('payments', PaymentController::class)->only(['store']);
+    Route::post('payments/{payment}/void', [PaymentController::class, 'void'])->name('payments.void');
     Route::get('dues', [DuesController::class, 'index'])->name('dues.index');
     Route::post('dues/enforce', [DuesController::class, 'enforce'])->middleware('role:admin')->name('dues.enforce');
 

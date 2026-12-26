@@ -114,6 +114,12 @@ return [
 
         'payment_methods' => ['cash', 'bkash', 'nagad', 'bank', 'card'],
 
+        // How people say each method, for messages.
+        'method_labels' => ['bkash' => 'bKash', 'nagad' => 'Nagad', 'bank' => 'bank', 'card' => 'card'],
+
+        // Reminders go out when an unpaid invoice is this many days late (negative = before the
+        // due date). A final warning for the day before suspension is always added.
+        'reminder_days' => [-3, 0, 7],
     ],
 
 ];

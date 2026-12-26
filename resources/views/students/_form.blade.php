@@ -33,7 +33,7 @@
             <option value="{{ $status }}" @selected(old('status', $student->status) === $status)>{{ ucfirst($status) }}</option>
         @endforeach
     </select>
-    <span class="mt-1 block text-xs font-normal text-gray-500">Suspended is set automatically for unpaid fees. Inactive students do not ride or get billed.</span>
+    <span class="mt-1 block text-xs font-normal text-gray-500">Unpaid fees suspend a student automatically and payment lifts it. Choosing Suspended here stops service by hand, and only you can lift it. Inactive students do not ride or get billed.</span>
 </label>
 
 <script>

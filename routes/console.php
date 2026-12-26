@@ -32,3 +32,6 @@ Schedule::command('billing:generate-invoices')->monthlyOn(1, '06:00');
 
 // Overdue suspension: suspend or restore service once a day.
 Schedule::command('billing:enforce-suspensions')->dailyAt('07:00');
+
+// Reminders for unpaid invoices: before the due date, on it, a week late and the day before suspension.
+Schedule::command('billing:send-reminders')->dailyAt('08:00');

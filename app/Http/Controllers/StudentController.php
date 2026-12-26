@@ -46,7 +46,10 @@ class StudentController extends Controller
             return back()->withErrors(['route_id' => $error])->withInput();
         }
 
-        $student = Student::create($data + ['provider_id' => $request->user()->provider_id]);
+        $student = Student::create($data + [
+            'provider_id' => $request->user()->provider_id,
+            'suspension_source' => $data['status'] === Student::STATUS_SUSPENDED ? Student::SUSPENDED_BY_HAND : null,
+        ]);
 
         return redirect()->route('students.index')->with('status', "{$student->name} enrolled.");
     }
@@ -68,6 +71,12 @@ class StudentController extends Controller
         if ($routeChanged && ($error = $this->seatError($data['route_id'] ?? null))) {
             return back()->withErrors(['route_id' => $error])->withInput();
         }
+
+        // Suspending from this form is by hand: unpaid-fee checks and payments will not lift it.
+        // Choosing "active" again clears any suspension; billing may re-suspend if fees are still late.
+        $data['suspension_source'] = $data['status'] === Student::STATUS_SUSPENDED
+            ? ($student->isSuspended() ? $student->suspension_source : Student::SUSPENDED_BY_HAND)
+            : null;
 
         $student->update($data);
 

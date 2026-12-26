@@ -145,7 +145,7 @@ class MonthlyBillingTest extends TestCase
         $invoice = $this->invoice('Rumana Islam', '2026-10');
         $this->assertTrue($this->student('Rumana Islam')->isSuspended());
 
-        $this->billing->recordPayment($invoice, ['amount' => $invoice->balance(), 'method' => 'nagad']);
+        $this->billing->recordPayment($invoice, ['amount' => $invoice->balance(), 'method' => 'nagad', 'transaction_id' => 'NG-1']);
 
         $this->assertFalse($this->student('Rumana Islam')->isSuspended());
         $this->assertTrue(Notification::where('user_id', $this->user('guardian2@example.com')->id)->where('type', 'service_restored')->exists());
@@ -192,6 +192,96 @@ class MonthlyBillingTest extends TestCase
         $this->actingAs($dispatcher)->get(route('invoices.index'))->assertForbidden();
         $this->actingAs($dispatcher)->get(route('dues.index'))->assertForbidden();
         $this->actingAs($dispatcher)->post(route('dues.enforce'))->assertForbidden();
+    }
+
+    public function test_every_method_except_cash_needs_a_transaction_id_and_ids_are_not_reused(): void
+    {
+        $this->billing->generateMonthlyInvoices($this->provider->id, '2026-11');
+        $arif = $this->invoice('Arif Ahmed', '2026-11');
+        $nabil = $this->invoice('Nabil Islam', '2026-11');
+        $admin = $this->user('admin@example.com');
+        $pay = fn (Invoice $i, array $extra) => $this->actingAs($admin)->post(route('payments.store'), ['invoice_id' => $i->id, 'amount' => 100] + $extra);
+
+        $pay($arif, ['method' => 'bkash'])->assertSessionHasErrors(['transaction_id' => 'Enter the bKash transaction ID.']);
+        $pay($arif, ['method' => 'bkash', 'transaction_id' => '   '])->assertSessionHasErrors('transaction_id');
+        $this->assertSame(0, $arif->payments()->count());
+
+        $pay($arif, ['method' => 'bkash', 'transaction_id' => ' trx777 '])->assertSessionHasNoErrors();
+        $this->assertSame('trx777', $arif->payments()->firstOrFail()->transaction_id); // trimmed
+
+        // The same ID, even in another case, cannot count against a second invoice.
+        $pay($nabil, ['method' => 'bkash', 'transaction_id' => 'TRX777'])->assertSessionHasErrors('transaction_id');
+        $pay($nabil, ['method' => 'nagad', 'transaction_id' => 'Trx777'])->assertSessionHasErrors('transaction_id');
+        $this->assertSame(0, $nabil->payments()->count());
+
+        // Cash needs no ID and never stores one.
+        $pay($nabil, ['method' => 'cash', 'transaction_id' => 'ignored'])->assertSessionHasNoErrors();
+        $this->assertNull($nabil->payments()->firstOrFail()->transaction_id);
+    }
+
+    public function test_guardians_get_reminders_before_and_after_the_due_date_but_only_once_a_day(): void
+    {
+        $islam = $this->user('guardian2@example.com');
+        $arifGuardian = $this->user('guardian@example.com');
+        $reminders = fn ($user) => Notification::where('user_id', $user->id)->where('type', 'payment_reminder')->orderBy('id')->pluck('body');
+        $at = fn (string $day) => tap(Carbon::parse("{$day} 08:00:00"), function ($t) { Carbon::setTestNow($t); CarbonImmutable::setTestNow($t); });
+
+        // October invoices were due on 10 Oct. Arif's is paid; Nabil's is unpaid and Rumana's is half paid.
+        $at('2026-10-07');
+        $this->assertSame(3, $this->billing->sendDueReminders($this->provider->id));      // 3 days before
+        $this->assertTrue($reminders($islam)->contains(fn ($b) => str_contains($b, 'Nabil Islam') && str_contains($b, 'due on 10 Oct 2026 (in 3 days)')));
+        $this->assertTrue($reminders($islam)->contains(fn ($b) => str_contains($b, 'BDT 2,000.00'))); // Rumana: only the balance
+        $this->assertCount(0, $reminders($arifGuardian));                                   // paid in full
+
+        $this->assertSame(0, $this->billing->sendDueReminders($this->provider->id));      // same day again: nothing new
+        $at('2026-10-08');
+        $this->assertSame(0, $this->billing->sendDueReminders($this->provider->id));      // an ordinary day: nothing
+
+        $at('2026-10-10');
+        $this->assertSame(3, $this->billing->sendDueReminders($this->provider->id));      // due today
+        $at('2026-10-17');
+        $this->assertSame(3, $this->billing->sendDueReminders($this->provider->id));      // a week late
+        $this->assertTrue($reminders($islam)->contains(fn ($b) => str_contains($b, '7 days overdue')));
+
+        $at('2026-10-24');                                                                   // 14 days late: the day before suspension
+        $this->assertSame(3, $this->billing->sendDueReminders($this->provider->id));
+        $this->assertTrue($reminders($islam)->contains(fn ($b) => str_contains($b, 'suspended tomorrow')));
+
+    }
+
+    public function test_reminders_skip_paid_and_suspended_children(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-10-17 08:00:00'));
+        CarbonImmutable::setTestNow(Carbon::now());
+
+        $this->billing->recordPayment($this->invoice('Nabil Islam', '2026-10'), ['amount' => 4000, 'method' => 'cash']);
+        $this->student('Ishraq Chowdhury')->suspendService();
+
+        $this->assertSame(1, $this->billing->sendDueReminders($this->provider->id)); // only Rumana still owes and is riding
+    }
+
+    public function test_the_reminder_command_runs_for_every_provider(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-10-17 08:00:00'));
+        CarbonImmutable::setTestNow(Carbon::now());
+
+        $this->artisan('billing:send-reminders')->expectsOutputToContain('3 reminder(s) sent.')->assertSuccessful();
+    }
+
+    public function test_suspended_students_are_off_the_trip_roster_and_named_in_a_note(): void
+    {
+        $this->billing->enforceOverdueSuspensions($this->provider->id);
+        $trips = app(\App\Services\TripService::class);
+        $trips->generateDailyTrips($this->provider->id, today());
+        $trip = \App\Models\Trip::query()->whereHas('route.students', fn ($q) => $q->where('name', 'Rumana Islam'))->firstOrFail();
+
+        $page = $this->actingAs($this->user('dispatcher@example.com'))->get(route('trips.show', $trip))->assertOk();
+
+        $page->assertSee('Not on this trip: service suspended for unpaid dues');
+        $page->assertSee('Rumana Islam');           // named in the note
+        $page->assertDontSee('do not board');       // no longer shown as a rider
+        $this->assertTrue($page->viewData('roster')->flatten()->doesntContain(fn ($s) => $s->name === 'Rumana Islam'));
+        $this->assertTrue($page->viewData('roster')->flatten()->isNotEmpty());
     }
 
     private function invoice(string $studentName, string $month): Invoice

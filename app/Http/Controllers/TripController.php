@@ -50,14 +50,17 @@ class TripController extends Controller
         $alerts = $trip->alerts()->with('tripStop.stop')->latest()->get();
 
         // The roster is for staff only; guardians do not see other children.
-        $roster = $user->hasRole(User::ROLE_GUARDIAN)
+        // Students suspended for unpaid dues are not on the trip: they are left off the
+        // roster and only named in a note so staff know not to board them.
+        $riding = $user->hasRole(User::ROLE_GUARDIAN)
             ? collect()
             : Student::query()
                 ->where('route_id', $trip->route_id)
                 ->whereIn('status', [Student::STATUS_ACTIVE, Student::STATUS_SUSPENDED])
                 ->orderBy('name')
-                ->get()
-                ->groupBy('stop_id');
+                ->get();
+        $roster = $riding->where('status', Student::STATUS_ACTIVE)->groupBy('stop_id');
+        $suspendedStudents = $riding->where('status', Student::STATUS_SUSPENDED)->values();
 
         // F9: expected time = scheduled time + current delay.
         $expected = $this->progress->expectedTimes($trip)->map(fn ($time) => $time?->format('g:i A'));
@@ -67,6 +70,7 @@ class TripController extends Controller
             'expected' => $expected,
             'alerts' => $alerts,
             'roster' => $roster,
+            'suspendedStudents' => $suspendedStudents,
             'canOperate' => $trip->canBeOperatedBy($user),
         ]);
     }
