@@ -17,7 +17,7 @@ return [
     'shifts' => ['morning', 'afternoon'],
 
     // When true, a trip can only start after its pre-trip checklist has passed.
-    'require_checklist' => (bool) env('TRANSPORT_REQUIRE_CHECKLIST', false),
+    'require_checklist' => (bool) env('TRANSPORT_REQUIRE_CHECKLIST', true),
 
     /*
     |--------------------------------------------------------------------------
