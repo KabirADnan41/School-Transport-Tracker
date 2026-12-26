@@ -253,3 +253,31 @@ class LiveTrackingTest extends TestCase
         return User::where('email', $email)->firstOrFail();
     }
 }
+    public function test_a_driver_who_starts_the_trip_is_taken_to_driver_mode(): void
+    {
+        $this->actingAs($this->user('driver@example.com'))
+            ->from(route('trips.show', $this->dhanmondi))
+            ->post(route('trips.start', $this->dhanmondi))
+            ->assertRedirect(route('trips.drive', $this->dhanmondi));
+
+        // Dispatch starting it on the driver's behalf stays on the page they were on.
+        $gulshan = $this->trip('Gulshan Line');
+        $this->actingAs($this->user('dispatcher@example.com'))
+            ->from(route('trips.show', $gulshan))
+            ->post(route('trips.start', $gulshan))
+            ->assertRedirect(route('trips.show', $gulshan));
+
+        $this->actingAs($this->user('driver@example.com'))->get(route('trips.show', $this->dhanmondi))
+            ->assertSee('open driver mode');
+    }
+
+    public function test_driver_mode_asks_for_location_access_before_the_trip_starts(): void
+    {
+        $this->actingAs($this->user('driver@example.com'))->get(route('trips.drive', $this->dhanmondi))
+            ->assertOk()
+            ->assertSee('Allow location access')
+            ->assertSee('id="driver-map"', false)
+            ->assertSee('Start trip')
+            ->assertDontSee('id="simulate"', false); // simulation is only offered once the trip runs
+    }
+

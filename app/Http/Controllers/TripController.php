@@ -95,6 +95,11 @@ class TripController extends Controller
             $this->trips->startTrip($trip);
         } catch (DomainException $e) {
             return back()->withErrors(['trip' => $e->getMessage()]);
+        // The driver's location is only shared from driver mode, so take them there.
+        if ($request->user()->id === $trip->driver_id) {
+            return redirect()->route('trips.drive', $trip)->with('status', 'Trip started. Keep this page open to share your location.');
+        }
+
         }
 
         return back()->with('status', 'Trip started.');

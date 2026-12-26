@@ -49,6 +49,17 @@
         @endif
     </div>
 
+    @if (auth()->id() === $trip->driver_id && in_array($trip->status, ['scheduled', 'in_progress'], true))
+        <a href="{{ route('trips.drive', $trip) }}"
+           class="flex items-center justify-between gap-4 rounded-xl border-4 border-gray-900 bg-amber-400 px-5 py-4 font-bold text-gray-900 shadow hover:bg-amber-300">
+            <span>
+                <span class="block text-lg">📍 Share your location: open driver mode</span>
+                <span class="block text-sm font-medium">Your live location, the bus on the map, "Centre on me" and the Arrived button are there. This page does not send your location.</span>
+            </span>
+            <span class="text-2xl" aria-hidden="true">→</span>
+        </a>
+    @endif
+
     <section data-live-trip data-url="{{ route('trips.live', $trip) }}" class="overflow-hidden rounded-xl bg-white shadow">
         <div class="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 px-6 py-4">
             <h2 class="font-semibold">Live location</h2>

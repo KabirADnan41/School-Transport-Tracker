@@ -23,6 +23,42 @@
 
     const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
+    /*
+     * The bus logo used as the live-location marker. It is a fixed 40x40 box
+     * anchored at its exact centre, so the logo sits right on the GPS point.
+     * A pulsing ring shows the position is live.
+     */
+    if (!document.getElementById('bus-marker-style')) {
+        const style = document.createElement('style');
+        style.id = 'bus-marker-style';
+        style.textContent = `
+            .bus-marker { position: relative; width: 40px; height: 40px; }
+            .bus-marker__badge { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+                border-radius: 9999px; background: #f59e0b; border: 3px solid #111827; box-shadow: 0 3px 8px rgba(0,0,0,.35); }
+            .bus-marker__badge svg { width: 22px; height: 22px; }
+            .bus-marker--live::before { content: ""; position: absolute; inset: -6px; border-radius: 9999px;
+                border: 3px solid #f59e0b; animation: bus-marker-pulse 1.8s ease-out infinite; }
+            .bus-marker--stale .bus-marker__badge { background: #9ca3af; }
+            @keyframes bus-marker-pulse { from { transform: scale(.8); opacity: .9; } to { transform: scale(1.6); opacity: 0; } }
+            @media (prefers-reduced-motion: reduce) { .bus-marker--live::before { animation: none; } }`;
+        document.head.appendChild(style);
+    }
+
+    window.busMarkerIcon = function (live) {
+        return L.divIcon({
+            className: '',
+            iconSize: [40, 40],
+            iconAnchor: [20, 20],
+            tooltipAnchor: [0, -22],
+            html: `<div class="bus-marker ${live ? 'bus-marker--live' : 'bus-marker--stale'}"><div class="bus-marker__badge">
+                <svg viewBox="0 0 24 24" fill="none" stroke="#111827" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M8 6v6"/><path d="M15 6v6"/><path d="M2 12h19.6"/>
+                    <path d="M18 18h3s.5-1.7.8-2.8c.1-.4.2-.8.2-1.2 0-.4-.1-.8-.2-1.2l-1.4-5C20.1 6.8 19.1 6 18 6H4a2 2 0 0 0-2 2v10h3"/>
+                    <circle cx="7" cy="18" r="2"/><path d="M9 18h5"/><circle cx="16" cy="18" r="2"/>
+                </svg></div></div>`,
+        });
+    };
+
     function stopsAwayText(child) {
         if (child.reached) return 'The bus has reached this stop';
         if (child.stops_away === null) return 'Stop not on this trip';
@@ -97,12 +133,7 @@
 
             if (data.location) {
                 const pos = [data.location.lat, data.location.lng];
-                const icon = L.divIcon({
-                    className: '',
-                    html: `<div style="font-size:30px;line-height:30px;filter:drop-shadow(0 2px 2px rgba(0,0,0,.4));${data.location.live ? '' : 'opacity:.5'}">🚌</div>`,
-                    iconSize: [30, 30],
-                    iconAnchor: [15, 15],
-                });
+                const icon = window.busMarkerIcon(data.location.live);
                 if (busMarker) {
                     busMarker.setLatLng(pos).setIcon(icon);
                 } else {
@@ -110,7 +141,7 @@
                 }
                 busMarker.bindTooltip(data.location.live ? 'Bus (live)' : `Bus · last seen ${esc(data.location.recorded_at)}`);
 
-                if (!fitted || !map.getBounds().contains(pos)) {
+                if (!fitted || !map.getBounds().pad(-0.2).contains(pos)) {
                     map.panTo(pos);
                     fitted = true;
                 }
@@ -134,7 +165,9 @@
                     ? `<span class="rounded-full bg-orange-100 px-2.5 py-0.5 text-xs font-semibold text-orange-800">Running ${delay} min late</span>`
                     : '<span class="rounded-full bg-green-100 px-2.5 py-0.5 text-xs font-semibold text-green-800">On time</span>';
 
-            let gps = '<span class="text-gray-500">No location received yet</span>';
+            let gps = t.status === 'in_progress'
+                ? '<span class="text-gray-500">No location yet: the bus appears once the driver opens driver mode on their phone</span>'
+                : '<span class="text-gray-500">The bus appears on the map once the trip starts</span>';
             if (data.location) {
                 const speed = data.location.speed_kmh !== null ? ` · ${data.location.speed_kmh} km/h` : '';
                 gps = data.location.live

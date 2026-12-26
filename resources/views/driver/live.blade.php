@@ -23,11 +23,21 @@
             <div id="gps-panel" class="rounded-xl border-2 border-gray-200 p-4" aria-live="polite">
                 <div class="flex items-center gap-3">
                     <span id="gps-dot" class="h-3.5 w-3.5 rounded-full bg-gray-300"></span>
-                    <p id="gps-status" class="font-semibold">
-                        @if ($running) Starting location sharing… @else Location sharing starts when you start the trip. @endif
-                    </p>
+                    <p id="gps-status" class="font-semibold">Checking location access…</p>
                 </div>
-                <p id="gps-detail" class="mt-1 text-sm text-gray-600">Your location is sent every {{ $pingSeconds }} seconds while this page is open.</p>
+                <p id="gps-detail" class="mt-1 text-sm text-gray-600">
+                    @if ($running) Your location is sent every {{ $pingSeconds }} seconds while this page is open.
+                    @else Your location is shown on the map now and is shared with guardians once you start the trip. @endif
+                </p>
+
+                {{-- Shown until the browser has been given location access --}}
+                <div id="gps-permission" class="mt-3 hidden rounded-lg bg-amber-50 p-3">
+                    <button type="button" id="gps-allow"
+                            class="w-full rounded-lg bg-amber-500 px-4 py-3 text-base font-extrabold text-gray-900 shadow hover:bg-amber-400 focus:outline-none focus:ring-4 focus:ring-amber-300">
+                        📍 Allow location access
+                    </button>
+                    <p id="gps-permission-help" class="mt-2 text-xs text-gray-700">Driver mode needs your location so guardians and dispatch can see the bus. Click the button, then choose <strong>Allow</strong> in the browser's pop-up.</p>
+                </div>
                 @if ($running)
                     <label class="mt-3 flex items-center gap-2 text-sm text-gray-700">
                         <input type="checkbox" id="simulate" class="h-4 w-4 rounded border-gray-300 text-amber-600 focus:ring-amber-500">
@@ -36,9 +46,19 @@
                 @endif
             </div>
 
+            @if ($running || $trip->status === Trip::STATUS_SCHEDULED)
+                <div>
+                    <div id="driver-map" class="h-72 overflow-hidden rounded-xl border-4 border-gray-900" role="img" aria-label="Map showing your current location and the stops"></div>
+                    <div class="mt-2 flex items-center justify-between gap-2 text-xs text-gray-600">
+                        <span id="gps-coords">Your location will appear on the map.</span>
+                        <button type="button" id="recenter" class="rounded-lg border border-gray-300 bg-white px-2.5 py-1 font-semibold text-gray-800 hover:bg-gray-100">Centre on me</button>
+                    </div>
+                </div>
+            @endif
+
             {{-- Next action --}}
             @if ($trip->status === Trip::STATUS_SCHEDULED)
-                <form method="POST" action="{{ route('trips.start', $trip) }}">
+                <form method="POST" action="{{ route('trips.start', $trip) }}" id="start-trip-form">
                     @csrf
                     <button class="w-full rounded-2xl bg-amber-500 px-6 py-6 text-2xl font-extrabold text-gray-900 shadow hover:bg-amber-400 focus:outline-none focus:ring-4 focus:ring-amber-300">
                         ▶ Start trip
@@ -83,9 +103,11 @@
     </section>
 </div>
 
-@if ($running)
+@if ($running || $trip->status === Trip::STATUS_SCHEDULED)
+@include('partials.leaflet')
 <script>
-(function () {
+// Runs after the deferred live-trip.js, which provides the bus marker icon.
+document.addEventListener('DOMContentLoaded', function () {
     'use strict';
 
     const PING_MS = {{ $pingSeconds }} * 1000;
@@ -105,10 +127,9 @@
     let latest = null;
     let simTick = 0;
 
-    try { simulate.checked = localStorage.getItem(SIM_KEY) === '1'; } catch (e) {}
-    simulate.addEventListener('change', () => {
-        try { localStorage.setItem(SIM_KEY, simulate.checked ? '1' : '0'); } catch (e) {}
-        send();
+    document.getElementById('recenter').addEventListener('click', () => {
+        const target = me ? me.getLatLng() : null;
+        if (target && map) map.setView(target, 16);
     });
 
     function show(state, text, more) {
@@ -119,22 +140,76 @@
 
     // Moves from the last stop reached towards the next one, then waits there for "Arrived".
     function simulatedFix() {
+    const RUNNING = @json($running); // location is only sent while the trip is running
         const from = STOPS[LAST_REACHED];
         const to = STOPS[Math.min(LAST_REACHED + 1, STOPS.length - 1)];
         if (!from || !to) return null;
         simTick = Math.min(simTick + 1, TICKS_PER_SEGMENT);
         const f = simTick / TICKS_PER_SEGMENT;
         const jitter = () => (Math.random() - 0.5) * 0.0002;
+    const STOP_NAMES = @json($trip->tripStops->map(fn ($s) => $s->stop_order.'. '.$s->stop->name)->values());
+    const REACHED = {{ $reached }};
         return { latitude: from[0] + (to[0] - from[0]) * f + jitter(), longitude: from[1] + (to[1] - from[1]) * f + jitter(), speed_kmh: null };
     }
 
     async function send() {
-        const fix = simulate.checked ? simulatedFix() : latest;
+        const fix = simulating() ? simulatedFix() : latest;
         if (!fix) {
-            show('wait', 'Waiting for GPS…', 'Allow location access, or tick "Simulate GPS" for a demo.');
+            if (!window.isSecureContext) {
+                show('error', 'Location needs a secure page', 'Browsers only share GPS on https:// or on http://127.0.0.1 / localhost. Open the site that way, or tick "Simulate GPS".');
+            } else {
+                show('wait', 'Waiting for GPS…', 'Allow location access when the browser asks, or tick "Simulate GPS" for a demo.');
+            }
             return;
         }
+    let latestAccuracy = null;
         try {
+    let sentFirst = false;
+
+    // Map: the stops, plus "you are here" from the browser's location.
+    const coordsEl = document.getElementById('gps-coords');
+    let map = null, me = null, accuracyCircle = null, centred = false;
+
+    if (typeof L !== 'undefined') {
+        map = L.map('driver-map');
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' }).addTo(map);
+        const pts = STOPS.filter((p) => p[0] !== null && p[1] !== null);
+        if (pts.length) {
+            L.polyline(pts, { color: '#6b7280', weight: 4, dashArray: '6 8' }).addTo(map);
+            map.fitBounds(pts, { padding: [25, 25] });
+        } else {
+            map.setView([23.78, 90.39], 12);
+        }
+        STOPS.forEach((p, i) => {
+            if (p[0] === null) return;
+            const reached = i < REACHED, next = i === REACHED;
+            L.circleMarker(p, { radius: 7, weight: 2, color: reached ? '#15803d' : next ? '#b45309' : '#4b5563', fillColor: reached ? '#22c55e' : next ? '#f59e0b' : '#d1d5db', fillOpacity: 1 })
+                .bindTooltip(STOP_NAMES[i]).addTo(map);
+        });
+    }
+
+    function showOnMap(lat, lng, accuracy) {
+        if (coordsEl) coordsEl.textContent = `You: ${lat.toFixed(5)}, ${lng.toFixed(5)}` + (accuracy ? ` (±${Math.round(accuracy)} m)` : '');
+        if (!map) return;
+        const pos = [lat, lng];
+        if (!me) {
+            me = L.marker(pos, { zIndexOffset: 1000, icon: window.busMarkerIcon(true) })
+                .bindTooltip('You are here').addTo(map);
+        } else {
+            me.setLatLng(pos);
+        }
+        if (accuracy) {
+            accuracyCircle ? accuracyCircle.setLatLng(pos).setRadius(accuracy)
+                : (accuracyCircle = L.circle(pos, { radius: accuracy, color: '#2563eb', weight: 1, fillOpacity: 0.12 }).addTo(map));
+        }
+        if (!centred) {
+            map.setView(pos, 16);
+            centred = true;
+        } else if (!map.getBounds().pad(-0.2).contains(pos)) {
+            // Follow the bus before it reaches the edge of the map.
+            map.panTo(pos);
+        }
+    }
             const response = await fetch(URL_, {
                 method: 'POST',
                 credentials: 'same-origin',
@@ -142,29 +217,148 @@
                 body: JSON.stringify(fix),
             });
             const data = await response.json().catch(() => ({}));
+    // Real GPS by default: the demo simulation never switches itself on (an
+    // older version remembered the tick box, so clear that).
+    try { localStorage.removeItem(SIM_KEY); } catch (e) {}
+    if (simulate) {
+        simulate.checked = false;
+        simulate.addEventListener('change', () => {
+            simTick = 0;
+            if (!simulate.checked && latest) showOnMap(latest.latitude, latest.longitude, latestAccuracy);
+            send();
+        });
+    }
+    const simulating = () => Boolean(simulate && simulate.checked);
+
+    // Distance in metres between two points.
+    function metres(lat1, lng1, lat2, lng2) {
+        const r = Math.PI / 180;
+        const a = Math.sin((lat2 - lat1) * r / 2) ** 2
+            + Math.cos(lat1 * r) * Math.cos(lat2 * r) * Math.sin((lng2 - lng1) * r / 2) ** 2;
+        return 6371000 * 2 * Math.asin(Math.min(1, Math.sqrt(a)));
+    }
+
+    // Laptops and phones report a slightly different spot every few seconds
+    // even when standing still. Only treat it as a move when the new fix is
+    // further away than that noise (half the reported accuracy, 10 to 50 m).
+    function hasMoved(lat, lng, accuracy) {
+        if (!latest) return true;
+        const noise = Math.min(50, Math.max(10, (accuracy || 20) / 2));
+        return metres(latest.latitude, latest.longitude, lat, lng) >= noise;
+    }
+
             if (!response.ok) throw new Error(data.message || `HTTP ${response.status}`);
             const speed = data.speed_kmh !== null && data.speed_kmh !== undefined ? ` · ${data.speed_kmh} km/h` : '';
-            show('ok', simulate.checked ? 'Sharing simulated location' : 'Sharing live location',
+            show('ok', simulating() ? 'Sharing simulated location' : 'Sharing live location',
                 `Last sent ${data.recorded_at}${speed}. Next update in ${PING_MS / 1000} s. Keep this page open.`);
         } catch (error) {
             show('error', 'Location not sent', `${error.message}. Retrying in ${PING_MS / 1000} s.`);
         }
     }
 
-    if ('geolocation' in navigator) {
-        navigator.geolocation.watchPosition(
-            (pos) => {
-                latest = {
-                    latitude: pos.coords.latitude,
-                    longitude: pos.coords.longitude,
-                    speed_kmh: pos.coords.speed !== null ? Math.max(0, pos.coords.speed * 3.6) : null,
-                };
-            },
-            (err) => { if (!simulate.checked) show('error', 'Location unavailable', `${err.message}. Tick "Simulate GPS" to demo without a phone.`); },
-            { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 },
-        );
+    // ---- Location access -------------------------------------------------
+    const permissionBox = document.getElementById('gps-permission');
+    const permissionHelp = document.getElementById('gps-permission-help');
+    const allowButton = document.getElementById('gps-allow');
+    let watchId = null;
+
+    const HELP = {
+        1: 'Location access is blocked for this site. Click the icon at the left of the address bar → Site permissions → Location → Allow, then reload this page.',
+        2: 'Your device could not find its position. On Windows turn on Settings → Privacy & security → Location (and "Let apps access your location"), or use a phone.',
+        3: 'Finding your position is taking too long. Move near a window and press the button again.',
+    };
+
+    function askForAccess(message) {
+        permissionBox.classList.remove('hidden');
+        if (message) permissionHelp.textContent = message;
     }
 
+    function accessGiven() {
+        permissionBox.classList.add('hidden');
+    }
+
+    function onFix(pos) {
+        accessGiven();
+        const { latitude, longitude, accuracy, speed } = pos.coords;
+
+        if (!hasMoved(latitude, longitude, accuracy)) {
+            // Same place: the bus stays put and keeps reporting this position.
+            latest.speed_kmh = 0;
+            return;
+        }
+
+        latest = { latitude, longitude, speed_kmh: speed !== null ? Math.max(0, speed * 3.6) : null };
+        latestAccuracy = accuracy;
+        if (!simulating()) {
+            showOnMap(latitude, longitude, accuracy);
+            // Send the very first fix straight away instead of waiting for the next tick.
+            if (!sentFirst) send();
+        }
+    }
+
+    function onError(err) {
+        if (simulating()) return;
+        askForAccess(HELP[err.code] || err.message);
+        show('error', err.code === 1 ? 'Location access needed' : 'Location unavailable',
+            RUNNING ? 'See the steps below, or tick "Simulate GPS" for a demo.' : 'See the steps below. Guardians can only see the bus once your location is shared.');
+    }
+
+    // Asking for the position is what makes the browser show its "Allow location?" pop-up.
+    function startWatching() {
+        if (!('geolocation' in navigator)) {
+            show('error', 'This browser cannot share location', 'Use Chrome, Edge or Safari.');
+            return;
+        }
+        if (!window.isSecureContext) {
+            askForAccess('Browsers only share location on https:// or on http://127.0.0.1. Open the site at http://127.0.0.1:8000.');
+            show('error', 'Location needs a secure page', 'Open the site at http://127.0.0.1:8000 (or over https) to share your location.');
+            return;
+        }
+        if (watchId !== null) navigator.geolocation.clearWatch(watchId);
+        show('wait', 'Waiting for location access…', 'Choose "Allow" when the browser asks for your location.');
+        watchId = navigator.geolocation.watchPosition(onFix, onError, { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
+    }
+
+    allowButton.addEventListener('click', startWatching);
+
+    // Show the button until access is given, and react if the driver changes it.
+    if (navigator.permissions && navigator.permissions.query) {
+        navigator.permissions.query({ name: 'geolocation' }).then((perm) => {
+            const update = () => {
+                if (perm.state === 'granted') accessGiven();
+                else if (perm.state === 'denied') askForAccess(HELP[1]);
+                else askForAccess();
+            };
+            update();
+            perm.onchange = () => {
+                update();
+                if (perm.state === 'granted') startWatching();
+            };
+        }).catch(() => askForAccess());
+    } else {
+        askForAccess();
+    }
+
+    // Ask straight away when driver mode opens.
+    startWatching();
+
+    // "Start trip" makes sure location access was asked for before starting.
+    const startForm = document.getElementById('start-trip-form');
+    if (startForm) {
+        startForm.addEventListener('submit', (event) => {
+            if (latest || !('geolocation' in navigator)) return;
+            event.preventDefault();
+            const go = () => startForm.submit();
+            navigator.geolocation.getCurrentPosition(go, go, { enableHighAccuracy: true, timeout: 15000 });
+        });
+    }
+
+        if (simulating()) showOnMap(fix.latitude, fix.longitude);
+        if (!RUNNING) {
+            show('ok', 'Location found', 'Start the trip to share it with guardians and dispatch.');
+            return;
+        }
+        sentFirst = true;
     // Keep the phone's screen on while driving, where supported.
     if ('wakeLock' in navigator) {
         const lock = () => navigator.wakeLock.request('screen').catch(() => {});
@@ -172,9 +366,11 @@
         document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') lock(); });
     }
 
-    setTimeout(send, 1500);
-    setInterval(send, PING_MS);
-})();
+    if (RUNNING) {
+        setTimeout(send, 1500);
+        setInterval(send, PING_MS);
+    }
+});
 </script>
 @endif
 @endsection
