@@ -147,6 +147,7 @@ document.addEventListener('DOMContentLoaded', function () {
     const TOKEN = @json(csrf_token());
     const SIM_KEY = 'simulate-gps-trip-{{ $trip->id }}';
     // Stop coordinates in trip order, and the index of the last stop reached.
+    const ROAD_LEGS = @json($roadLegs); // road path per leg between stops, or null
     const STOPS = @json($trip->tripStops->map(fn ($s) => [$s->stop->latitude, $s->stop->longitude])->values());
     const STOP_NAMES = @json($trip->tripStops->map(fn ($s) => $s->stop_order.'. '.$s->stop->name)->values());
     const REACHED = {{ $reached }};
@@ -172,7 +173,7 @@ document.addEventListener('DOMContentLoaded', function () {
         L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' }).addTo(map);
         const pts = STOPS.filter((p) => p[0] !== null && p[1] !== null);
         if (pts.length) {
-            L.polyline(pts, { color: '#6b7280', weight: 4, dashArray: '6 8' }).addTo(map);
+            L.polyline(ROAD_LEGS ? ROAD_LEGS.flat() : pts, { color: '#2563eb', weight: 5, opacity: 0.55 }).addTo(map);
             map.fitBounds(pts, { padding: [25, 25] });
         } else {
             map.setView([23.78, 90.39], 12);
@@ -249,6 +250,26 @@ document.addEventListener('DOMContentLoaded', function () {
         if (more !== undefined) detail.textContent = more;
     }
 
+    // The point a fraction f (0-1) of the way along a path, measured by distance.
+    function pointAlong(path, f) {
+        const lens = [];
+        let total = 0;
+        for (let i = 1; i < path.length; i++) {
+            const d = metres(path[i - 1][0], path[i - 1][1], path[i][0], path[i][1]);
+            lens.push(d);
+            total += d;
+        }
+        let want = total * f;
+        for (let i = 0; i < lens.length; i++) {
+            if (want <= lens[i] || i === lens.length - 1) {
+                const t = lens[i] ? Math.min(1, want / lens[i]) : 0;
+                return [path[i][0] + (path[i + 1][0] - path[i][0]) * t, path[i][1] + (path[i + 1][1] - path[i][1]) * t];
+            }
+            want -= lens[i];
+        }
+        return path[path.length - 1];
+    }
+
     // Moves from the last stop reached towards the next one, then waits there for "Arrived".
     function simulatedFix() {
         const from = STOPS[LAST_REACHED];
@@ -256,8 +277,10 @@ document.addEventListener('DOMContentLoaded', function () {
         if (!from || !to) return null;
         simTick = Math.min(simTick + 1, TICKS_PER_SEGMENT);
         const f = simTick / TICKS_PER_SEGMENT;
-        const jitter = () => (Math.random() - 0.5) * 0.0002;
-        return { latitude: from[0] + (to[0] - from[0]) * f + jitter(), longitude: from[1] + (to[1] - from[1]) * f + jitter(), speed_kmh: null };
+        // Drive along the road between the two stops (a straight line only if there is no road path).
+        const road = ROAD_LEGS && ROAD_LEGS[LAST_REACHED] && ROAD_LEGS[LAST_REACHED].length > 1 ? ROAD_LEGS[LAST_REACHED] : [from, to];
+        const p = pointAlong(road, f);
+        return { latitude: p[0], longitude: p[1], speed_kmh: null };
     }
 
     async function send() {

@@ -93,7 +93,8 @@
 
             const coords = data.stops.filter((s) => s.lat !== null && s.lng !== null).map((s) => [s.lat, s.lng]);
             if (coords.length) {
-                L.polyline(coords, { color: '#6b7280', weight: 4, dashArray: '6 8', opacity: 0.7 }).addTo(map);
+                // The planned route follows the roads (the server routes it); straight lines only as a fallback.
+                L.polyline(data.path && data.path.length ? data.path : coords, { color: '#2563eb', weight: 5, opacity: 0.55 }).addTo(map);
                 map.fitBounds(coords, { padding: [30, 30] });
             } else {
                 map.setView([23.78, 90.39], 12);

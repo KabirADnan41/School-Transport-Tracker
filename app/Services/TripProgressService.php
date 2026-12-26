@@ -17,6 +17,25 @@ use Carbon\CarbonInterface;
  */
 class TripProgressService
 {
+    public function __construct(private RoadRouteService $roads) {}
+
+    /**
+     * The road path of each leg between consecutive stops (one entry per
+     * leg), or null when a stop has no coordinates.
+     *
+     * @return list<list<array{0: float, 1: float}>>|null
+     */
+    public function roadLegs(Trip $trip): ?array
+    {
+        $points = $trip->tripStops->map(fn (TripStop $s) => [$s->stop->latitude, $s->stop->longitude])->values();
+
+        if ($points->count() < 2 || $points->contains(fn ($p) => $p[0] === null || $p[1] === null)) {
+            return null;
+        }
+
+        return $this->roads->legs($points->all());
+    }
+
     /**
      * Minutes the bus is running behind its timetable: positive = late,
      * negative = early.
@@ -142,6 +161,7 @@ class TripProgressService
             'stops_reached' => $trip->tripStops->whereNotNull('arrived_at')->count(),
             'location' => $this->location($trip, $now),
             'trail' => $this->trail($trip),
+            'path' => ($legs = $this->roadLegs($trip)) ? array_merge(...$legs) : null,
             'stops' => $stops,
             'children' => $this->children($trip, $viewer, $times),
             'refresh_seconds' => config('transport.tracking.refresh_seconds'),

@@ -18,6 +18,9 @@ Artisan::command('inspire', function () {
 |
 */
 
+// Map routes: work out the main-road path between stops (new routes, or legs that failed earlier).
+Schedule::command('transport:warm-routes')->dailyAt('03:30')->withoutOverlapping();
+
 // Automatic trip scheduling: build today's trips before the morning run.
 Schedule::command('trips:generate')->dailyAt('05:00')->withoutOverlapping();
 
