@@ -421,3 +421,32 @@ No migration: `absence_requests` already exists. No dependency changes.
 - The attendant sees the flag only on the handover page, which lists children of in-progress trips.
 - No notification is sent when an absence is reported or an absent child boards.
 - Independent review: pending (left to the coordinating session).
+---
+
+## 2026-12-28: F20 Notices & in-app notifications (branch `work/f20-notices`, code commit 198478f, base 8f0fba0)
+
+**Changed**
+- New `app/Services/NoticeService::publish`: one transaction creates the `Notice` and fans out through the existing `NotificationService::send` (type `notice`). No second notification system.
+- `NoticeController` (index/create/store), `NotificationController` (index/read/readAll), `Notice` model (cast, `route`, `visibleTo` scope).
+- `routes/web.php`: the two placeholder resources replaced by explicit routes. Post: admin, dispatcher. Read notices: admin, dispatcher, guardian. Notifications: any signed-in user, own rows only (another user's row is 404).
+- Views `notices/{index,create}`, `notifications/index`, new `partials/notification-badge` in the header (composer in `AppServiceProvider`, one indexed count per signed-in page).
+- `DashboardController`: Notifications link for admin, dispatcher, guardian (driver/attendant had it).
+- `config/transport.php` `notices.student_statuses` = active, suspended.
+
+**Decisions (not given by the SRS)**
+- Recipients: guardians of the provider's active and suspended students on the route; "all routes" = students with any route. Inactive students excluded.
+- Guardians see provider-wide notices plus those for routes their children ride now.
+- "All routes" must be chosen explicitly; a blank or missing route is rejected.
+- Notices cannot be edited or deleted (not in F20).
+
+**Verified (PHPUnit, SQLite, one class at a time)**
+- `NoticeNotificationTest` 12 tests, 109 assertions, green (red first against the stubs).
+- `LiveTrackingTest` 20, `DuesBannerTest` 2, `MonthlyBillingTest` 17, `ExampleTest` 3: green.
+- `UnattendedDropTest`: 6 of 7. `test_role_authorization_and_tenant_isolation` fails the same way on untouched base 8f0fba0 (the previous request's flash message contains the child's name, so `assertDontSee` matches it). Not changed here.
+- Pint passed on the new PHP files.
+
+**Not done / limitations**
+- No browser check (header at phone width unverified), no MySQL run.
+- Ordinary boarding sends no notification yet: `HandoverService::markBoardedOnVan` calls no notifier. That producer belongs to F11; it will appear in this list once it uses `NotificationService`.
+- Submitting the publish form twice creates two notices.
+- Independent review (§27) still pending: this agent may not spawn sub-agents.
