@@ -25,7 +25,15 @@
     </div>
 
     @forelse ($trips as $trip)
-        @php $roster = $rosters[$trip->id]; @endphp
+        @php
+            $roster = $rosters[$trip->id];
+            $mayMark = $roster['mayMark'];
+            $groups = $trip->tripStops->map(fn ($ts) => [$ts, "{$ts->stop_order}. {$ts->stop->name}", $roster['byStop']->get($ts->stop_id, collect()), false]);
+            // Children whose stop this trip does not visit are marked through its first stop.
+            if ($roster['elsewhere']->isNotEmpty() && $trip->tripStops->isNotEmpty()) {
+                $groups->push([$trip->tripStops->first(), 'On this route but not at a stop on this trip', $roster['elsewhere'], true]);
+            }
+        @endphp
         <section class="space-y-3">
             <div class="flex flex-wrap items-center justify-between gap-2">
                 <h2 class="text-lg font-semibold">{{ $trip->route->name }} (<span class="capitalize">{{ $trip->shift }}</span>) · {{ $trip->trip_date->format('j M') }}</h2>
@@ -34,27 +42,39 @@
                 </a>
             </div>
 
-            @foreach ($trip->tripStops as $tripStop)
+            @if ($mayMark && ! $canMark)
+                <p class="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+                    No attendant is on this trip, so dispatch marks each child as boarded, absent or no-show.
+                </p>
+            @endif
+
+            @foreach ($groups as [$tripStop, $heading, $children, $offTrip])
                 <div class="rounded-xl bg-white p-5 shadow">
-                    <h3 class="font-semibold">{{ $tripStop->stop_order }}. {{ $tripStop->stop->name }}</h3>
+                    <h3 class="font-semibold">{{ $heading }}</h3>
                     <ul class="mt-2 divide-y divide-gray-100 text-sm">
-                        @forelse ($roster['byStop']->get($tripStop->stop_id, collect()) as $student)
+                        @forelse ($children as $student)
                             @php
                                 $event = $roster['events']->get($student->id);
                                 $mark = $event?->boarding_status;
                                 $marked = isset(BoardingEvent::BOARDING_MARKS[$mark]);
                                 $active = $student->status === Student::STATUS_ACTIVE;
                                 $onVan = $mark === BoardingEvent::BOARDING_BOARDED;
+                                $planned = $roster['planned']->has($student->id);
                                 $open = ! $event || ($event->handover_status === BoardingEvent::HANDOVER_PENDING && $event->dropped_off_at === null);
                             @endphp
                             <li class="flex flex-wrap items-center justify-between gap-3 py-3">
                                 <div class="flex flex-wrap items-center gap-2">
                                     <span class="font-medium">{{ $student->name }}</span>
+                                    @if ($offTrip)
+                                        <span class="text-gray-500">· Stop: {{ $student->stop?->name ?? 'none' }}</span>
+                                    @endif
                                     @include('partials.badge', ['tone' => $markTone[$mark] ?? 'amber', 'label' => BoardingEvent::BOARDING_MARKS[$mark] ?? 'Not marked'])
-                                    @if ($roster['planned']->has($student->id))
+                                    @if ($planned)
                                         @include('partials.badge', ['tone' => 'blue', 'label' => 'Planned absence'])
                                     @endif
-                                    @if ($student->isSuspended())
+                                    @if (! $active && $event)
+                                        @include('partials.badge', ['tone' => 'red', 'label' => ucfirst($student->status).' · Check with dispatcher'])
+                                    @elseif ($student->isSuspended())
                                         @include('partials.badge', ['tone' => 'red', 'label' => 'Suspended · Do not board'])
                                     @endif
                                     @unless ($open)
@@ -64,16 +84,22 @@
 
                                 @if ($canMark && $open && $onVan)
                                     <p class="text-xs text-gray-600">Marked by mistake? Only dispatch can undo this: call dispatch.</p>
-                                @elseif ($open && ($canMark ? $active || $event : $onVan))
+                                @elseif ($open && ($mayMark ? $active || $event : $onVan))
                                     <form method="POST" action="{{ route('boarding.mark', [$tripStop, $student]) }}" class="flex flex-wrap gap-2" role="group" aria-label="Mark {{ $student->name }}">
                                         @csrf
                                         @foreach (BoardingEvent::BOARDING_MARKS as $value => $label)
-                                            @continue($value === BoardingEvent::BOARDING_BOARDED && ! ($canMark && $active))
+                                            @continue($value === BoardingEvent::BOARDING_BOARDED && ! ($mayMark && ($active || $event)))
+                                            @php
+                                                // A reported absence is confirmed in one tap.
+                                                $oneTap = ! $marked && (($value === BoardingEvent::BOARDING_BOARDED && $active)
+                                                    || ($value === BoardingEvent::BOARDING_ABSENT && $planned));
+                                                $caution = $value === BoardingEvent::BOARDING_BOARDED && ! $active ? "{$student->name} is {$student->status}. " : '';
+                                            @endphp
                                             <button type="submit" name="status" value="{{ $value }}"
                                                     @disabled($value === $mark)
-                                                    @if ($marked || $value !== BoardingEvent::BOARDING_BOARDED)
-                                                        onclick="return confirm({{ Js::from("Mark {$student->name} as {$label}? The guardian will be notified.") }})"
-                                                    @endif
+                                                    @unless ($oneTap)
+                                                        onclick="return confirm({{ Js::from("{$caution}Mark {$student->name} as {$label}? The guardian will be notified.") }})"
+                                                    @endunless
                                                     class="min-h-11 rounded-lg border border-gray-300 px-4 py-2 text-sm font-semibold hover:bg-gray-100 disabled:bg-gray-900 disabled:text-white">
                                                 {{ $label }}
                                             </button>
@@ -87,12 +113,6 @@
                     </ul>
                 </div>
             @endforeach
-
-            @if ($roster['elsewhere']->isNotEmpty())
-                <p class="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-                    On this route but not at a stop on this trip: {{ $roster['elsewhere']->pluck('name')->implode(', ') }}. Tell dispatch.
-                </p>
-            @endif
         </section>
     @empty
         <div class="rounded-xl border border-dashed border-gray-300 bg-white p-6 text-center text-sm text-gray-600">

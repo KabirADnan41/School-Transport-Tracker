@@ -48,6 +48,12 @@ class Student extends Model
         return $this->status === self::STATUS_SUSPENDED;
     }
 
+    /** Appended to the "boarded" message for a rostered child who was suspended or made inactive since. */
+    public function notRidingWarning(): string
+    {
+        return $this->status === self::STATUS_ACTIVE ? '' : " Warning: {$this->name} is {$this->status}. Check with the dispatcher.";
+    }
+
     public const SUSPENDED_FOR_DUES = 'dues';
     public const SUSPENDED_BY_HAND = 'manual';
 

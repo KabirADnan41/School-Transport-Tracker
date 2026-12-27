@@ -335,7 +335,7 @@ class AbsenceRequestTest extends TestCase
             ->post(route('handover.board', [$this->trip, $this->child]))
             ->assertSessionHasNoErrors()
             ->assertSessionHas('status', fn (string $status) => str_contains($status, 'reported absent'));
-        $this->assertSame(BoardingEvent::BOARDING_BOARDED, BoardingEvent::sole()->boarding_status);
+        $this->assertSame(BoardingEvent::BOARDING_BOARDED, BoardingEvent::where('student_id', $this->child->id)->sole()->boarding_status);
 
         $this->actingAs($this->attendantA)
             ->post(route('handover.board', [$this->trip, $this->sibling]))

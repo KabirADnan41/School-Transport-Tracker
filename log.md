@@ -588,3 +588,25 @@ Not verified / limitations
 **Verification**: full SQLite suite 325 tests, 1896 assertions, 1 skipped, then `ReconciliationTest` 22/22 after adding the arrival section; migrate, rollback and re-migrate of the new migration on SQLite. Not run: MySQL (locks untested), browser, independent review.
 
 **Limitations**: a route child with no stop, or a stop not on the trip, is not on the roster. A running trip with no roster snapshots the route as it is at the first mark or close.
+
+---
+
+## 2026-12-28 · Roster and marking safety fixes (F1/F11/F12/F13) · branch `feature/f12-f13-f19-f20-completion` (local only, base `dbcd23c`)
+
+**Deploy while no trip is in progress**: running trips take the roster late (at the next mark or close), and a trip that already has a roster keeps the old stop-filtered one.
+
+**Changes**
+- `ReconciliationService::takeRoster`: every active (not suspended) route child, whatever the stop, including no stop.
+- `boarding.mark` + `attendant/stop`: a child whose stop is not on the trip is marked through any trip stop (the page uses the first) in its own "not at a stop on this trip" card.
+- `RouteController::removeStop`: refused, with an error, while students of that route (any status) are assigned to the stop.
+- `HandoverService::markAttendance`: a rostered child suspended/inactive since can board; warning on screen and `boarding_not_active` notification to dispatchers. Not on the roster: still refused.
+- `ReconciliationService::check`: a planned absence no longer accounts for a child. Badge kept; "Absent" for it has no confirm box (one tap).
+- `Trip::hasAttendant()`: with none (unassigned, deactivated or role changed), the provider's dispatcher may mark boarded/absent/no-show on `boarding.index`. Otherwise dispatch is still limited to undoing "boarded".
+
+**Changed expectations** (each follows from a rule above)
+- `ReconciliationTest`: an excused unmarked child now blocks closing until marked absent; an off-stop child is now on the roster.
+- `AbsenceRequestTest`: `BoardingEvent::sole()` scoped to the child, because its stopless fixture siblings are now rostered too.
+
+**Verification**: full SQLite suite 333 tests, 1951 assertions, 1 skipped. Not run: MySQL (locks untested), browser, independent §27 review.
+
+**Limitations**: "No one at stop" stays attendant-only, so on a trip with no attendant dispatch can only record the final handover. A trip with no stops at all cannot list off-stop children.

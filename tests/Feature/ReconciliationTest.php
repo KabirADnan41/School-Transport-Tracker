@@ -222,7 +222,7 @@ class ReconciliationTest extends TestCase
         $this->assertSame(Trip::STATUS_COMPLETED, $this->trip->fresh()->status);
     }
 
-    public function test_absent_and_excused_pending_children_do_not_block_and_no_alert_is_raised(): void
+    public function test_a_planned_absence_alone_does_not_account_for_a_child_until_marked_absent(): void
     {
         $arif = $this->board($this->arif);
         $this->event($this->bina, ['boarding_status' => BoardingEvent::BOARDING_ABSENT]);
@@ -233,9 +233,18 @@ class ReconciliationTest extends TestCase
         $this->handOver($arif); // a handover alone never creates a mismatch alert
         $this->assertSame(0, $this->mismatchAlerts()->count());
 
+        $this->endTrip()->assertSessionHasErrors('trip');
+        $this->assertStringContainsString('Chitra Das', $this->mismatchAlerts()->sole()->message);
+
+        // The hint stays, and marking the reported child absent is one tap: no confirm box.
+        $this->actingAs($this->attendant)->get(route('boarding.index'))
+            ->assertSee('Planned absence')
+            ->assertDontSee("Mark Chitra Das as Absent?")
+            ->assertSee("Mark Chitra Das as No-show?");
+
+        $this->mark($chitra, 'absent');
         $this->endTrip()->assertSessionHas('status');
         $this->assertSame(Trip::STATUS_COMPLETED, $this->trip->fresh()->status);
-        $this->assertSame(0, $this->mismatchAlerts()->count());
     }
 
     public function test_starting_snapshots_expected_riders_and_an_unmarked_child_blocks_closing(): void
@@ -243,13 +252,18 @@ class ReconciliationTest extends TestCase
         $this->makeStudent('Sara Suspended')->update(['status' => Student::STATUS_SUSPENDED]);
         $this->makeStudent('Ivan Inactive')->update(['status' => Student::STATUS_INACTIVE]);
         $offTrip = Stop::create(['provider_id' => $this->provider->id, 'name' => 'Off', 'latitude' => 23.7, 'longitude' => 90.3]);
-        $this->makeStudent('Omar Offstop')->update(['stop_id' => $offTrip->id]);
+        $omar = $this->makeStudent('Omar Offstop');
+        $omar->update(['stop_id' => $offTrip->id]);
+        $nadia = $this->makeStudent('Nadia Nostop');
+        $nadia->update(['stop_id' => null]);
 
         $this->startFresh();
 
         $this->assertNotNull($this->trip->fresh()->roster_taken_at);
-        $this->assertEqualsCanonicalizing([$this->arif->id, $this->bina->id], $this->trip->boardingEvents()->pluck('student_id')->all());
-        $this->assertSame(2, $this->trip->boardingEvents()->where('boarding_status', BoardingEvent::BOARDING_PENDING)->count());
+        $this->assertEqualsCanonicalizing([$this->arif->id, $this->bina->id, $omar->id, $nadia->id], $this->trip->boardingEvents()->pluck('student_id')->all());
+        $this->assertSame(4, $this->trip->boardingEvents()->where('boarding_status', BoardingEvent::BOARDING_PENDING)->count());
+        $this->mark($omar, 'absent');
+        $this->mark($nadia, 'absent');
 
         $this->mark($this->arif, 'absent');
         $this->actingAs($this->attendant)->get(route('trips.arrival', $this->trip))
@@ -433,6 +447,136 @@ class ReconciliationTest extends TestCase
         foreach ([User::ROLE_DISPATCHER, User::ROLE_ATTENDANT] as $role) {
             $this->actingAs($this->makeUser($role, "Foreign {$role}"))->get(route('trips.arrival', $this->trip))->assertNotFound();
         }
+    }
+
+    public function test_a_child_whose_stop_is_not_on_the_trip_can_be_marked_and_handed_over(): void
+    {
+        $this->trip->update(['shift' => Trip::SHIFT_MORNING]);
+        $omar = $this->offStopStudent('Omar Offstop');
+        $nadia = $this->makeStudent('Nadia Nostop');
+        $nadia->update(['stop_id' => null]);
+        $this->startFresh();
+        $tripStop = $this->trip->tripStops()->first();
+
+        $this->actingAs($this->attendant)->get(route('boarding.index'))->assertOk()
+            ->assertSee('not at a stop on this trip')
+            ->assertSee(route('boarding.mark', [$tripStop, $omar]))
+            ->assertSee(route('boarding.mark', [$tripStop, $nadia]));
+
+        $this->actingAs($this->attendant)->post(route('boarding.mark', [$tripStop, $omar]), ['status' => 'boarded'])->assertSessionHas('status');
+        $this->actingAs($this->attendant)->post(route('boarding.mark', [$tripStop, $nadia]), ['status' => 'no_show'])->assertSessionHas('status');
+        $this->mark($this->arif, 'absent');
+        $this->mark($this->bina, 'absent');
+
+        $event = BoardingEvent::where('student_id', $omar->id)->sole();
+        $this->assertSame((int) $omar->stop_id, (int) $event->stop_id);
+        $this->actingAs($this->attendant)->get(route('trips.arrival', $this->trip))->assertSee(route('handover.verify', $event));
+        $this->actingAs($this->attendant)->post(route('handover.unattended', $event))->assertSessionHas('status');
+        $this->handOver($event);
+        $this->endTrip()->assertSessionHas('status', 'Trip completed.');
+    }
+
+    public function test_dispatch_can_take_an_off_stop_child_off_the_van(): void
+    {
+        $omar = $this->offStopStudent('Omar Offstop');
+        $this->mark($omar, 'boarded');
+
+        $this->actingAs($this->dispatcher)->post(route('boarding.mark', [$this->trip->tripStops()->first(), $omar]), ['status' => 'absent'])
+            ->assertSessionHas('status');
+    }
+
+    public function test_a_rostered_child_suspended_or_made_inactive_later_can_still_board_with_a_warning(): void
+    {
+        $this->startFresh();
+        $this->arif->update(['status' => Student::STATUS_SUSPENDED]);
+        $this->bina->update(['status' => Student::STATUS_INACTIVE]);
+        $tripStop = $this->trip->tripStops()->first();
+
+        $this->actingAs($this->attendant)->get(route('boarding.index'))
+            ->assertSee(route('boarding.mark', [$tripStop, $this->arif]))
+            ->assertSee(route('boarding.mark', [$tripStop, $this->bina]))
+            ->assertDontSee('Do not board');
+        $this->actingAs($this->attendant)->get(route('handover.index'))
+            ->assertSee(route('handover.board', [$this->trip, $this->arif]))
+            ->assertSee(route('handover.board', [$this->trip, $this->bina]));
+
+        $this->actingAs($this->attendant)->post(route('boarding.mark', [$tripStop, $this->arif]), ['status' => 'boarded'])
+            ->assertSessionHas('status', fn ($s) => str_contains($s, 'Warning') && str_contains($s, 'suspended'));
+        $this->actingAs($this->attendant)->post(route('handover.board', [$this->trip, $this->bina]))
+            ->assertSessionHas('status', fn ($s) => str_contains($s, 'Warning') && str_contains($s, 'inactive'));
+
+        $this->assertSame(2, $this->trip->boardingEvents()->where('boarding_status', BoardingEvent::BOARDING_BOARDED)->count());
+        $sent = Notification::where('user_id', $this->dispatcher->id)->where('type', 'boarding_not_active')->pluck('body');
+        $this->assertCount(2, $sent);
+        $this->assertStringContainsString('Arif Ahmed', $sent->implode(' '));
+    }
+
+    public function test_a_suspended_child_who_is_not_on_the_roster_stays_refused(): void
+    {
+        $this->arif->update(['status' => Student::STATUS_SUSPENDED]);
+        $this->startFresh();
+
+        $this->actingAs($this->attendant)->post(route('handover.board', [$this->trip, $this->arif]))->assertSessionHasErrors('handover');
+        $this->actingAs($this->attendant)->post(route('boarding.mark', [$this->trip->tripStops()->first(), $this->arif]), ['status' => 'boarded'])
+            ->assertSessionHasErrors('boarding');
+
+        $this->assertSame(0, $this->trip->boardingEvents()->where('student_id', $this->arif->id)->count());
+        $this->assertSame(0, Notification::where('type', 'boarding_not_active')->count());
+    }
+
+    public function test_dispatch_marks_the_children_of_a_trip_with_no_attendant(): void
+    {
+        $chitra = $this->makeStudent('Chitra Das');
+        $this->trip->update(['attendant_id' => null]);
+        $tripStop = $this->trip->tripStops()->first();
+
+        $this->actingAs($this->dispatcher)->get(route('boarding.index'))->assertOk()
+            ->assertSee('No attendant')
+            ->assertSee('value="boarded"', false);
+
+        foreach ([[$this->arif, 'boarded'], [$this->bina, 'absent'], [$chitra, 'no_show']] as [$student, $status]) {
+            $this->actingAs($this->dispatcher)->post(route('boarding.mark', [$tripStop, $student]), ['status' => $status])
+                ->assertSessionHas('status');
+        }
+
+        $event = BoardingEvent::where('student_id', $this->arif->id)->sole();
+        $this->assertNull($event->attendant_id);
+        $this->actingAs($this->dispatcher)->post(route('handover.verify', $event), ['handover_note' => 'At the gate'])->assertSessionHas('status');
+        $this->endTrip()->assertSessionHas('status', 'Trip completed.');
+    }
+
+    public function test_dispatch_can_mark_when_the_attendant_was_deactivated_or_changed_role(): void
+    {
+        $tripStop = $this->trip->tripStops()->first();
+
+        foreach ([[$this->arif, ['is_active' => false]], [$this->bina, ['is_active' => true, 'role' => User::ROLE_DRIVER]]] as [$student, $change]) {
+            $this->attendant->update($change);
+            $this->actingAs($this->dispatcher)->post(route('boarding.mark', [$tripStop, $student]), ['status' => 'boarded'])
+                ->assertSessionHas('status');
+        }
+    }
+
+    public function test_another_providers_dispatcher_cannot_mark_a_trip_with_no_attendant(): void
+    {
+        $this->trip->update(['attendant_id' => null]);
+        $tripStop = $this->trip->tripStops()->first();
+        $arif = $this->arif;
+        $this->provider = Provider::create(['name' => 'Beta Transport', 'type' => 'school', 'is_active' => true]);
+
+        $this->actingAs($this->makeUser(User::ROLE_DISPATCHER, 'Foreign Dispatch'))
+            ->post(route('boarding.mark', [$tripStop, $arif]), ['status' => 'boarded'])
+            ->assertNotFound();
+
+        $this->assertSame(0, BoardingEvent::count());
+    }
+
+    private function offStopStudent(string $name): Student
+    {
+        $stop = Stop::create(['provider_id' => $this->provider->id, 'name' => 'Off Trip', 'latitude' => 23.7, 'longitude' => 90.3]);
+        $student = $this->makeStudent($name);
+        $student->update(['stop_id' => $stop->id]);
+
+        return $student;
     }
 
     private function startFresh(): void

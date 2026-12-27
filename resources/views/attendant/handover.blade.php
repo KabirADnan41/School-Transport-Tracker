@@ -177,9 +177,13 @@
                                     @if ($isAbsent)
                                         @include('partials.badge', ['tone' => 'amber', 'label' => 'Absent (reported by guardian)'])
                                     @endif
+                                    @if ($student->status !== \App\Models\Student::STATUS_ACTIVE)
+                                        @include('partials.badge', ['tone' => 'red', 'label' => ucfirst($student->status).' · Check with dispatcher'])
+                                    @endif
                                 </span>
                                 <form method="POST" action="{{ route('handover.board', [$group['trip'], $student]) }}"
-                                      @if ($isAbsent) onsubmit="return confirm('This child was reported absent. Mark on van anyway?')" @endif>
+                                      @if ($isAbsent) onsubmit="return confirm('This child was reported absent. Mark on van anyway?')"
+                                      @elseif ($student->status !== \App\Models\Student::STATUS_ACTIVE) onsubmit="return confirm({{ Js::from("{$student->name} is {$student->status}. Mark on van anyway?") }})" @endif>
                                     @csrf
                                     <button type="submit" class="rounded-lg border border-gray-300 px-3 py-1 text-xs font-medium hover:bg-gray-100">
                                         Mark on van

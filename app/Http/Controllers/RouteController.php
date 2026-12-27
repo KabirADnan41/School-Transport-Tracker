@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Route;
 use App\Models\RouteStop;
 use App\Models\Stop;
+use App\Models\Student;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -228,8 +229,12 @@ class RouteController extends Controller
         $this->authorizeProvider($request, $route->provider_id);
         abort_unless($routeStop->route_id === $route->id, 404);
 
-        DB::transaction(function () use ($route, $routeStop) {
-            $deletedOrder = $routeStop->stop_order;
+        $removed = DB::transaction(function () use ($route, $routeStop) {
+            // SRS F1: a stop with students assigned cannot be deleted.
+            if (Student::query()->where('route_id', $route->id)->where('stop_id', $routeStop->stop_id)->lockForUpdate()->exists()) {
+                return false;
+            }
+
             $routeStop->delete();
 
             // Re-sequence all stops after the deleted one
@@ -240,7 +245,15 @@ class RouteController extends Controller
                     $item->update(['stop_order' => $newOrder]);
                 }
             }
+
+            return true;
         });
+
+        if (! $removed) {
+            return redirect()
+                ->route('routes.edit', $route)
+                ->withErrors(['stop' => 'Stop not removed: students of this route are assigned to it. Move them to another stop first.']);
+        }
 
         return redirect()
             ->route('routes.edit', $route)

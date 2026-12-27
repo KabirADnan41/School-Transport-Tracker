@@ -2,7 +2,6 @@
 
 namespace App\Services;
 
-use App\Models\AbsenceRequest;
 use App\Models\Alert;
 use App\Models\BoardingEvent;
 use App\Models\Notification;
@@ -23,8 +22,8 @@ class ReconciliationService
     public function __construct(private NotificationService $notifier) {}
 
     /**
-     * Freeze who is expected on this trip: one pending boarding row per active child of the
-     * route whose stop is on the trip. Done once, so later enrolments and route changes do
+     * Freeze who is expected on this trip: one pending boarding row per active (so not
+     * suspended) child of the route, whatever their stop. Done once, so later enrolments and route changes do
      * not alter it. The caller must hold a lock on the trip row.
      */
     public function takeRoster(Trip $trip): void
@@ -37,7 +36,6 @@ class ReconciliationService
             ->where('provider_id', $trip->provider_id)
             ->where('route_id', $trip->route_id)
             ->where('status', Student::STATUS_ACTIVE)
-            ->whereIn('stop_id', $trip->tripStops()->pluck('stop_id'))
             ->get()
             ->each(fn (Student $student) => $trip->boardingEvents()->firstOrCreate(
                 ['student_id' => $student->id],
@@ -52,7 +50,8 @@ class ReconciliationService
     }
 
     /**
-     * undecided: expected, not marked boarded/absent/no-show, and no planned absence that day.
+     * undecided: expected and not marked boarded/absent/no-show (a planned absence is only a
+     * hint: it does not account for the child until the absent mark is made).
      * unaccounted: boarded without a verified drop-off (open unattended cases included).
      * neverBoarded: recorded as dropped off without having boarded.
      *
@@ -66,13 +65,6 @@ class ReconciliationService
         $verified = fn (BoardingEvent $e) => $e->handover_status === BoardingEvent::HANDOVER_VERIFIED;
 
         $undecided = $events->reject(fn ($e) => isset(BoardingEvent::BOARDING_MARKS[$e->boarding_status]));
-
-        if ($undecided->isNotEmpty()) {
-            $excused = AbsenceRequest::query()->effectiveOn($trip->trip_date)
-                ->whereIn('student_id', $undecided->pluck('student_id'))
-                ->pluck('student_id');
-            $undecided = $undecided->whereNotIn('student_id', $excused);
-        }
 
         return [
             'undecided' => $undecided->values(),

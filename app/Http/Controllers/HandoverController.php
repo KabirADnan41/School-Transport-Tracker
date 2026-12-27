@@ -85,9 +85,9 @@ class HandoverController extends Controller
                     ->partition(fn (BoardingEvent $e) => $e->boarding_status === BoardingEvent::BOARDING_PENDING);
                 $students = Student::query()
                     ->where('provider_id', $providerId)
-                    // A rostered child stays listed even if moved to another route since.
-                    ->where(fn ($q) => $q->where('route_id', $trip->route_id)->orWhereIn('id', $pending->pluck('student_id')))
-                    ->where('status', Student::STATUS_ACTIVE)
+                    // A rostered child stays listed even if moved, suspended or made inactive since.
+                    ->where(fn ($q) => $q->whereIn('id', $pending->pluck('student_id'))
+                        ->orWhere(fn ($q) => $q->where('route_id', $trip->route_id)->where('status', Student::STATUS_ACTIVE)))
                     ->whereNotIn('id', $marked->pluck('student_id'))
                     ->with('stop')
                     ->orderBy('name')
@@ -215,7 +215,7 @@ class HandoverController extends Controller
             ? ' Warning: the guardian had reported absent for this date. Please let the dispatcher know.'
             : '';
 
-        return back()->with('status', "{$student->name} marked as boarded on the van.{$warning}");
+        return back()->with('status', "{$student->name} marked as boarded on the van.{$warning}{$student->notRidingWarning()}");
     }
 
     private function providerId(Request $request): int

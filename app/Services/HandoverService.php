@@ -197,8 +197,10 @@ class HandoverService
      * SRS F11: record a child as boarded, absent or no-show and tell the guardians.
      * Repeating the current mark changes and sends nothing; a different mark is a
      * correction, allowed only while handover is still pending. Taking a boarded child
-     * off the van is dispatch's correction alone, and dispatch makes no other mark.
-     * A child already marked stays on this trip even if moved to another route.
+     * off the van is dispatch's correction alone, and dispatch makes no other mark, unless
+     * the trip has no working attendant: then dispatch marks as the attendant would.
+     * A child on this trip's roster stays on it even if moved, suspended or made inactive
+     * since (boarding one who is no longer active warns dispatch).
      *
      * @param  string  $status  a key of BoardingEvent::BOARDING_MARKS
      */
@@ -210,13 +212,7 @@ class HandoverService
             throw new DomainException('This student is not assigned to this route.');
         }
 
-        if ($boarding && $student->isSuspended()) {
-            throw new DomainException('Suspended students cannot board the van.');
-        }
-
-        $dispatch = $actor->hasRole(User::ROLE_DISPATCHER);
-
-        return DB::transaction(function () use ($trip, $student, $actor, $status, $boarding, $dispatch) {
+        return DB::transaction(function () use ($trip, $student, $actor, $status, $boarding) {
             // Locking the trip serialises first-time marks, which have no boarding row to lock yet.
             // Status is read under the lock: the trip may have been closed since the page was loaded.
             $locked = $this->lockTrip($trip->id)->load('route');
@@ -226,6 +222,9 @@ class HandoverService
             }
 
             $this->reconciliation->takeRoster($locked);
+            $isDispatcher = $actor->hasRole(User::ROLE_DISPATCHER);
+            // Dispatch is held to corrections only while an attendant is there to do the marking.
+            $correctionsOnly = $isDispatcher && $locked->hasAttendant();
 
             $event = BoardingEvent::query()
                 ->where('trip_id', $trip->id)
@@ -241,9 +240,11 @@ class HandoverService
                 return $event;
             }
 
-            // A child who is no longer riding can only be corrected off the van, never newly added.
-            if ($student->status !== Student::STATUS_ACTIVE && ($boarding || ! $event)) {
-                throw new DomainException('This student is not riding at the moment.');
+            // Someone not on the roster who is not riding is never added to the trip.
+            if (! $event && $student->status !== Student::STATUS_ACTIVE) {
+                throw new DomainException($boarding && $student->isSuspended()
+                    ? 'Suspended students cannot board the van.'
+                    : 'This student is not riding at the moment.');
             }
 
             if ($event && ($event->handover_status !== BoardingEvent::HANDOVER_PENDING || $event->dropped_off_at !== null)) {
@@ -252,11 +253,11 @@ class HandoverService
 
             $takenOffVan = $event?->boarding_status === BoardingEvent::BOARDING_BOARDED;
 
-            if ($takenOffVan && ! $dispatch) {
+            if ($takenOffVan && ! $isDispatcher) {
                 throw new DomainException("{$student->name} is marked as boarded. Only dispatch can correct this: call them now.");
             }
 
-            if ($dispatch && ! $takenOffVan) {
+            if ($correctionsOnly && ! $takenOffVan) {
                 throw new DomainException('Dispatch can only correct a child who is marked as boarded.');
             }
 
@@ -273,7 +274,7 @@ class HandoverService
                 // Never erased: a correction keeps the record of when the child was marked on.
                 'boarded_at' => $boarding ? now() : $event->boarded_at,
                 'stop_id' => $event->stop_id ?? $student->stop_id,
-                'attendant_id' => $dispatch ? $event->attendant_id : $actor->id,
+                'attendant_id' => $isDispatcher ? $event->attendant_id : $actor->id,
             ])->save();
 
             // A correction can clear a head-count mismatch: refresh or resolve the open alert.
@@ -292,6 +293,16 @@ class HandoverService
                 ($correction ? 'Correction: ' : '')
                     ."{$student->name} {$happened} on {$locked->route->name} ({$locked->shift}), ".now()->format('j M, g:i A').'.',
             );
+
+            if ($boarding && $student->status !== Student::STATUS_ACTIVE) {
+                $this->notifier->send(
+                    $this->notifier->dispatchersOf($locked->provider_id),
+                    'boarding_not_active',
+                    "Check: {$student->name} boarded while {$student->status}",
+                    "{$actor->name} marked {$student->name}, who is {$student->status}, as boarded on {$locked->route->name} ({$locked->shift}), "
+                        .now()->format('j M, g:i A').'.',
+                );
+            }
 
             if ($takenOffVan) {
                 $this->notifier->send(
