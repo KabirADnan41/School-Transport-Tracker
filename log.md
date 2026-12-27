@@ -617,3 +617,20 @@ Not verified / limitations
 - Verified on private MySQL 8.0.46: 333 tests / 1955 assertions; migrate, rollback and re-apply of the new migrations; Gitleaks clean on main..HEAD; no composer/package/env change.
 - Browser (Brave): new workflows 12/12; F5 31/31, cross-feature 14/14, F1-F4 chain 11/11, F4 seats 3/3; F6 24/25 — the one miss is the script's hard-coded past date (the seeded unfit bus is dated relative to today, so it is still fit on that date).
 - Deploy while no trip is in progress (running trips take their roster late).
+
+---
+
+## 2026-12-28 · Domain hardening R6-R10 · branch `work/hard-domain` (local only, base `1fe0a3d`)
+
+**Changes**
+- R7 `TripService::startTrip`: trip must be dated the day of the start, vehicle active with valid fitness, and the passed checklist from that day (`Trip::canStart`). The checklist save always stamps `updated_at`, so identical answers resubmitted today count.
+- R8 `Route::seatError`: one check (locks the route; riders + approved unapplied route changes vs the smallest bus) used by enrolment, move/reactivation in `StudentController::update`, `RouteChangeService::approve`, crew assignment save and vehicle capacity reduction. Lock order: vehicle, route, student.
+- R9 dispatch may mark "no one at stop" when `Trip::hasAttendant()` is false; button shown then.
+- R10 dispatcher dashboard: Routes, Vehicles, Staff, Students links.
+- R6 migration `2026_12_30_000001`: `boarding_events.pickup_name` / `pickup_relation`, copied at handover, backfilled for existing rows; history reads these.
+
+**Decisions**: a replacement bus no smaller than the one it replaces is allowed on an already overfull route; raising capacity is never blocked; inactive students can be saved on a full route (they hold no seat); `applyDue` still counts real riders only.
+
+**Verification**: new `DomainHardeningTest` 10 tests (all failed first); full SQLite suite 343 tests, 2005 assertions, 1 skipped. No existing test changed. Not run: MySQL (locks untested), browser, independent §27 review.
+
+**Deploy**: run the migration.

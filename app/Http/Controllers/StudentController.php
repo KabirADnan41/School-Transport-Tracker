@@ -45,16 +45,18 @@ class StudentController extends Controller
     {
         $data = $this->validated($request);
 
-        if ($error = $this->seatError($data['route_id'] ?? null)) {
-            return back()->withErrors(['route_id' => $error])->withInput();
-        }
+        return DB::transaction(function () use ($request, $data) {
+            if ($this->takesSeat($data) && ($error = Route::seatError($data['route_id'], joining: 1))) {
+                return back()->withErrors(['route_id' => $error])->withInput();
+            }
 
-        $student = Student::create($data + [
-            'provider_id' => $request->user()->provider_id,
-            'suspension_source' => $data['status'] === Student::STATUS_SUSPENDED ? Student::SUSPENDED_BY_HAND : null,
-        ]);
+            $student = Student::create($data + [
+                'provider_id' => $request->user()->provider_id,
+                'suspension_source' => $data['status'] === Student::STATUS_SUSPENDED ? Student::SUSPENDED_BY_HAND : null,
+            ]);
 
-        return redirect()->route('students.index')->with('status', "{$student->name} enrolled.");
+            return redirect()->route('students.index')->with('status', "{$student->name} enrolled.");
+        });
     }
 
     public function edit(Request $request, Student $student): View
@@ -69,21 +71,29 @@ class StudentController extends Controller
         $this->ownedBy($student, $request);
         $data = $this->validated($request);
 
-        $routeChanged = ($data['route_id'] ?? null) !== $student->route_id;
+        return DB::transaction(function () use ($student, $data) {
+            // Lock order is route, then student (as in RouteChangeService).
+            if ($takesSeat = $this->takesSeat($data)) {
+                Route::query()->lockForUpdate()->findOrFail($data['route_id']);
+            }
+            $student = Student::query()->lockForUpdate()->findOrFail($student->id);
 
-        if ($routeChanged && ($error = $this->seatError($data['route_id'] ?? null))) {
-            return back()->withErrors(['route_id' => $error])->withInput();
-        }
+            // A new seat is needed on a move, or when an inactive student comes back.
+            if ($takesSeat && ($data['route_id'] !== $student->route_id || $student->status === Student::STATUS_INACTIVE)
+                && ($error = Route::seatError($data['route_id'], joining: 1, studentId: $student->id))) {
+                return back()->withErrors(['route_id' => $error])->withInput();
+            }
 
-        // Suspending from this form is by hand: unpaid-fee checks and payments will not lift it.
-        // Choosing "active" again clears any suspension; billing may re-suspend if fees are still late.
-        $data['suspension_source'] = $data['status'] === Student::STATUS_SUSPENDED
-            ? ($student->isSuspended() ? $student->suspension_source : Student::SUSPENDED_BY_HAND)
-            : null;
+            // Suspending from this form is by hand: unpaid-fee checks and payments will not lift it.
+            // Choosing "active" again clears any suspension; billing may re-suspend if fees are still late.
+            $data['suspension_source'] = $data['status'] === Student::STATUS_SUSPENDED
+                ? ($student->isSuspended() ? $student->suspension_source : Student::SUSPENDED_BY_HAND)
+                : null;
 
-        $student->update($data);
+            $student->update($data);
 
-        return redirect()->route('students.index')->with('status', "{$student->name} updated.");
+            return redirect()->route('students.index')->with('status', "{$student->name} updated.");
+        });
     }
 
     public function destroy(Request $request, Student $student): RedirectResponse
@@ -138,13 +148,9 @@ class StudentController extends Controller
         ]);
     }
 
-    private function seatError(?int $routeId): ?string
+    private function takesSeat(array $data): bool
     {
-        $route = $routeId ? Route::find($routeId) : null;
-
-        return $route && ! $route->hasAvailableSeats()
-            ? "{$route->name} is full ({$route->seatCapacity()} seats). Assign a larger bus or choose another route."
-            : null;
+        return ($data['route_id'] ?? null) !== null && $data['status'] !== Student::STATUS_INACTIVE;
     }
 
     private function formData(Request $request, Student $student): array

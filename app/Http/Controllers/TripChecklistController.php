@@ -58,6 +58,8 @@ class TripChecklistController extends Controller
             $checklist = $trip->checklist()->firstOrNew();
             $checklist->fill($items + ['driver_id' => $user->id]);
             $checklist->passed = $checklist->evaluatePass();
+            // Always stamped: identical answers sent again are still today's check.
+            $checklist->updated_at = $checklist->freshTimestamp();
             $checklist->save();
 
             if (! $checklist->passed) {

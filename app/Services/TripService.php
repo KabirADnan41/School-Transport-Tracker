@@ -149,13 +149,21 @@ class TripService
             // Locked so two starts cannot race and the roster is taken once.
             $locked = Trip::query()->lockForUpdate()->findOrFail($trip->id);
 
-            if (! $locked->canStart()) {
-                throw new DomainException(config('transport.require_checklist') && $locked->status === Trip::STATUS_SCHEDULED
-                    ? 'The pre-trip checklist must pass before this trip can start.'
-                    : 'Only a scheduled trip can be started.');
+            $at ??= now();
+
+            $problem = match (true) {
+                $locked->status !== Trip::STATUS_SCHEDULED => 'Only a scheduled trip can be started.',
+                ! $locked->trip_date->isSameDay($at) => "This trip is dated {$locked->trip_date->format('j M Y')}; it can only start on its own date.",
+                ! $locked->vehicle->isFitnessValid($at) => "Vehicle {$locked->vehicle->registration_number} cannot run: it is not active or its fitness certificate has expired.",
+                ! $locked->canStart($at) => 'The pre-trip checklist must pass today before this trip can start.',
+                default => null,
+            };
+
+            if ($problem !== null) {
+                throw new DomainException($problem);
             }
 
-            $locked->update(['status' => Trip::STATUS_IN_PROGRESS, 'started_at' => $at ?? now()]);
+            $locked->update(['status' => Trip::STATUS_IN_PROGRESS, 'started_at' => $at]);
             $this->reconciliation->takeRoster($locked);
         });
 

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -130,14 +131,15 @@ class Trip extends Model
             || $user->id === $this->attendant_id;
     }
 
-    public function canStart(): bool
+    /** Scheduled, and (when required) with a checklist that passed on the day of the start. */
+    public function canStart(?CarbonInterface $at = null): bool
     {
         if ($this->status !== self::STATUS_SCHEDULED) {
             return false;
         }
 
         if (config('transport.require_checklist')) {
-            return (bool) $this->checklist?->passed;
+            return $this->checklist?->passed && $this->checklist->updated_at->isSameDay($at ?? now());
         }
 
         return true;

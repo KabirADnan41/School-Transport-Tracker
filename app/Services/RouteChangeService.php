@@ -67,9 +67,8 @@ class RouteChangeService
                 throw new DomainException($problem);
             }
 
-            if ($student->route_id !== $route->id && ($capacity = $route->seatCapacity()) !== null
-                && $route->seatsTaken() + $route->seatsReserved() >= $capacity) {
-                throw new DomainException("{$route->name} is full ({$capacity} seats, counting approved changes not yet applied).");
+            if ($student->route_id !== $route->id && ($full = Route::seatError($route->id, joining: 1))) {
+                throw new DomainException($full);
             }
 
             $this->decide($change, $dispatcher, RouteChangeRequest::STATUS_APPROVED);
