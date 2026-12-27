@@ -28,6 +28,7 @@ class Trip extends Model
         return [
             'trip_date' => 'date',
             'started_at' => 'datetime',
+            'roster_taken_at' => 'datetime',
             'ended_at' => 'datetime',
         ];
     }
@@ -104,6 +105,17 @@ class Trip extends Model
     public function isVisibleTo(User $user): bool
     {
         return static::query()->visibleTo($user)->whereKey($this->getKey())->exists();
+    }
+
+    /** False when no working attendant is on the trip (none assigned, deactivated or moved to another job): dispatch marks then. */
+    public function hasAttendant(): bool
+    {
+        return $this->attendant_id !== null && User::query()
+            ->whereKey($this->attendant_id)
+            ->where('provider_id', $this->provider_id)
+            ->where('role', User::ROLE_ATTENDANT)
+            ->where('is_active', true)
+            ->exists();
     }
 
     /** Admins and dispatchers of the provider, or the trip's own driver or attendant, may run the trip. */

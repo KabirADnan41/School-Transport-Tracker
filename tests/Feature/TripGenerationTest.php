@@ -256,7 +256,7 @@ class TripGenerationTest extends TestCase
         $this->crew($route, 'north');
 
         // Simulates losing the race for the morning trip only: that insert hits the unique key.
-        $racing = new class(app(DelayCauseAnalyzer::class), app(NotificationService::class)) extends TripService
+        $racing = new class(app(DelayCauseAnalyzer::class), app(NotificationService::class), app(\App\Services\ReconciliationService::class)) extends TripService
         {
             protected function createTrip(int $providerId, StaffAssignment $assignment, CarbonImmutable $date): Trip
             {

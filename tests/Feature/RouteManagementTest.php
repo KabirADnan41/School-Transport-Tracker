@@ -165,4 +165,25 @@ class RouteManagementTest extends TestCase
 
         $this->assertDatabaseMissing('stops', ['id' => $freeStop->id]);
     }
+
+    public function test_a_stop_cannot_be_removed_from_a_route_while_its_students_are_assigned_there(): void
+    {
+        $student = Student::whereNotNull('route_id')->whereNotNull('stop_id')->firstOrFail();
+        $route = Route::findOrFail($student->route_id);
+        $routeStop = $route->routeStops()->where('stop_id', $student->stop_id)->firstOrFail();
+        $student->update(['status' => Student::STATUS_SUSPENDED]); // still assigned
+
+        $this->actingAs($this->dispatcher)->from(route('routes.edit', $route))
+            ->delete(route('routes.stops.remove', [$route, $routeStop]))
+            ->assertSessionHasErrors('stop');
+        $this->assertDatabaseHas('route_stops', ['id' => $routeStop->id]);
+        $this->actingAs($this->dispatcher)->followingRedirects()->from(route('routes.edit', $route))
+            ->delete(route('routes.stops.remove', [$route, $routeStop]))
+            ->assertSee('students of this route are assigned');
+
+        // Students of another route at the same stop do not hold it.
+        Student::where('route_id', $route->id)->where('stop_id', $student->stop_id)->update(['route_id' => null]);
+        $this->actingAs($this->dispatcher)->delete(route('routes.stops.remove', [$route, $routeStop]))->assertSessionHas('status');
+        $this->assertDatabaseMissing('route_stops', ['id' => $routeStop->id]);
+    }
 }

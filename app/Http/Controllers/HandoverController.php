@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AbsenceRequest;
 use App\Models\AuthorizedPickup;
 use App\Models\BoardingEvent;
 use App\Models\Student;
@@ -76,22 +77,30 @@ class HandoverController extends Controller
             ->with(['route', 'boardingEvents'])
             ->get();
 
-        // Students on active trips who do not yet have a boarding record (for attendants before F13 boarding flow).
+        // Children on active trips not yet marked: a pending roster row, or no row at all.
         $unboardedByTrip = collect();
         if ($isAttendant) {
             foreach ($activeTrips as $trip) {
-                $existingStudentIds = $trip->boardingEvents->pluck('student_id')->all();
+                [$pending, $marked] = $trip->boardingEvents
+                    ->partition(fn (BoardingEvent $e) => $e->boarding_status === BoardingEvent::BOARDING_PENDING);
                 $students = Student::query()
                     ->where('provider_id', $providerId)
-                    ->where('route_id', $trip->route_id)
-                    ->where('status', Student::STATUS_ACTIVE)
-                    ->whereNotIn('id', $existingStudentIds)
+                    // A rostered child stays listed even if moved, suspended or made inactive since.
+                    ->where(fn ($q) => $q->whereIn('id', $pending->pluck('student_id'))
+                        ->orWhere(fn ($q) => $q->where('route_id', $trip->route_id)->where('status', Student::STATUS_ACTIVE)))
+                    ->whereNotIn('id', $marked->pluck('student_id'))
                     ->with('stop')
                     ->orderBy('name')
                     ->get();
 
                 if ($students->isNotEmpty()) {
-                    $unboardedByTrip->put($trip->id, ['trip' => $trip, 'students' => $students]);
+                    $absentIds = AbsenceRequest::query()
+                        ->effectiveOn($trip->trip_date)
+                        ->whereIn('student_id', $students->modelKeys())
+                        ->pluck('student_id')
+                        ->all();
+
+                    $unboardedByTrip->put($trip->id, ['trip' => $trip, 'students' => $students, 'absentIds' => $absentIds]);
                 }
             }
         }
@@ -202,7 +211,11 @@ class HandoverController extends Controller
             return back()->withErrors(['handover' => $e->getMessage()]);
         }
 
-        return back()->with('status', "{$student->name} marked as boarded on the van.");
+        $warning = AbsenceRequest::query()->effectiveOn($trip->trip_date)->where('student_id', $student->id)->exists()
+            ? ' Warning: the guardian had reported absent for this date. Please let the dispatcher know.'
+            : '';
+
+        return back()->with('status', "{$student->name} marked as boarded on the van.{$warning}{$student->notRidingWarning()}");
     }
 
     private function providerId(Request $request): int
