@@ -468,6 +468,36 @@ class VerifiedHandoverTest extends TestCase
         $this->assertNull($this->event->fresh()->dropped_off_at);
     }
 
+    public function test_a_later_assigned_attendant_re_marks_a_dispatch_marked_case_so_it_can_be_closed(): void
+    {
+        $this->tripA->update(['attendant_id' => null]);
+        $this->actingAs($this->dispatcherA)->post(route('handover.unattended', $this->event))->assertSessionHas('status');
+
+        $spare = $this->makeUser($this->providerA, User::ROLE_ATTENDANT, 'Rita', 'rita@test.example');
+        $this->actingAs($this->dispatcherA)->post(route('trips.attendant', $this->tripA), ['attendant_id' => $spare->id]);
+        $sent = Notification::where('type', 'unattended_drop')->count();
+
+        // Dispatch cannot re-mark it itself.
+        $this->actingAs($this->dispatcherA)->post(route('handover.unattended', $this->event))->assertForbidden();
+        $this->actingAs($spare)->get(route('handover.index'))->assertSee('Confirm no one at stop');
+        $this->actingAs($spare)->post(route('handover.unattended', $this->event))->assertSessionHas('status');
+
+        $this->assertSame($spare->id, $this->event->fresh()->unattended_marked_by);
+        $this->assertNull($this->event->fresh()->dropped_off_at);
+        $this->assertSame(1, Alert::where('type', Alert::TYPE_UNATTENDED_DROP)->count());
+        $this->assertSame($sent, Notification::where('type', 'unattended_drop')->count());
+
+        // Once confirmed it cannot be marked again, and a note still releases nobody for the attendant.
+        $this->actingAs($spare)->get(route('handover.index'))->assertDontSee('Confirm no one at stop');
+        $this->actingAs($spare)->post(route('handover.unattended', $this->event))->assertSessionHasErrors('handover');
+        $this->actingAs($spare)->post(route('handover.verify', $this->event), ['handover_note' => 'x'])->assertSessionHasErrors('pin');
+
+        $this->actingAs($this->dispatcherA)
+            ->post(route('handover.verify', $this->event), ['handover_note' => 'ID checked at office'])
+            ->assertSessionHasNoErrors();
+        $this->assertSame(BoardingEvent::METHOD_DISPATCHER, $this->event->fresh()->handover_method);
+    }
+
     // Clearing a PIN lock
 
     public function test_clearing_a_lock_needs_a_reason_and_records_who_when_trip_and_child(): void

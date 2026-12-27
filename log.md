@@ -681,3 +681,15 @@ Not verified / limitations
 **Limitations**: the staff assignment form still allows an empty attendant (trip generation skips it and says why). Clearance records have no screen. A dispatcher typing a PIN into the free-text reason is not detected.
 
 **Verification**: full SQLite suite (counts in the commit message). Not run: MySQL, browser, independent review.
+
+## 2026-12-28 - F14 follow-ups · branch `feature/f14-verified-handover` (local only, base `06f324e`)
+
+**Changes**
+- `HandoverService::markUnattended`: a case dispatch marked on an attendant-less trip can be re-marked by the attendant assigned since (button "Confirm no one at stop"). Marker and time move to the attendant, so the existing dispatcher-note closure applies. No new release path, alert or notification; dispatch and the attendant still cannot close with a note before that.
+- Staff assignment form and validation now require an attendant (SRS F3).
+- `TripService::generateDailyTrips`: a crew skipped for a missing or inactive attendant sends one `crew_missing` notification to the provider's dispatchers per route, shift and date.
+- `clearLock` transaction retries up to 3 times.
+
+**Limitations**: the re-mark replaces the dispatcher as recorded marker (their note is kept unless a new one is typed; the original alert keeps its text). Notification de-duplication is by title and not guarded against two generation runs at the same instant.
+
+**Verification**: new tests failed first; full SQLite suite 376 tests, 2301 assertions, 1 skipped, 0 failures. Not run: MySQL, browser, independent review (sub-agents not allowed for this task).

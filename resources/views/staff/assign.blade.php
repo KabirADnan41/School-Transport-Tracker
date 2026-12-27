@@ -48,8 +48,8 @@
                 </select>
             </label>
             <label class="block text-sm font-medium">Attendant
-                <select name="attendant_id" class="{{ $select }}">
-                    <option value="">None</option>
+                <select name="attendant_id" class="{{ $select }}" required>
+                    <option value="">Choose an attendant</option>
                     @foreach ($attendants as $attendant)
                         <option value="{{ $attendant->id }}" @selected(old('attendant_id', $assignment->attendant_id) == $attendant->id)>{{ $attendant->name }}</option>
                     @endforeach

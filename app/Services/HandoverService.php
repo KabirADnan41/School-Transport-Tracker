@@ -66,7 +66,20 @@ class HandoverService
             }
 
             if ($locked->handover_status === BoardingEvent::HANDOVER_UNATTENDED) {
-                throw new DomainException('This child is already marked as unattended (no one at stop).');
+                // A case dispatch marked (no attendant then) is confirmed by the attendant assigned since,
+                // which opens the usual dispatcher-note closure. Everyone was alerted the first time.
+                if (! $actor->hasRole(User::ROLE_ATTENDANT) || (int) $trip->attendant_id !== (int) $actor->id
+                    || ! $locked->unattendedMarkedBy?->hasRole(User::ROLE_DISPATCHER)) {
+                    throw new DomainException('This child is already marked as unattended (no one at stop).');
+                }
+
+                $locked->update([
+                    'unattended_marked_at' => now(),
+                    'unattended_marked_by' => $actor->id,
+                    'unattended_note' => $cleanNote ?? $locked->unattended_note,
+                ]);
+
+                return $locked;
             }
 
             $locked->update([
@@ -307,7 +320,7 @@ class HandoverService
             ]);
 
             $lockAlerts->where('status', '!=', Alert::STATUS_RESOLVED)->get()->each->resolve();
-        });
+        }, attempts: 3);
     }
 
     /**

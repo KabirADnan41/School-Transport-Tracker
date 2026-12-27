@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Alert;
 use App\Models\Holiday;
+use App\Models\Notification;
 use App\Models\Route;
 use App\Models\StaffAssignment;
 use App\Models\Student;
@@ -16,6 +17,7 @@ use DomainException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class TripService
@@ -100,6 +102,7 @@ class TripService
 
             if (! $assignment->attendant?->is_active || ! $assignment->attendant->hasRole(User::ROLE_ATTENDANT)) {
                 $result['skipped'][] = "{$label}: no working attendant is assigned.";
+                $this->notifyAttendantMissing($providerId, $assignment, $date);
                 continue;
             }
 
@@ -119,6 +122,26 @@ class TripService
         array_push($result['skipped'], ...$this->unassignedShiftReasons($providerId, $assignments));
 
         return $result;
+    }
+
+    /** Once per route, shift and date: running the day's generation again must not repeat it. */
+    private function notifyAttendantMissing(int $providerId, StaffAssignment $assignment, CarbonImmutable $date): void
+    {
+        // Shortened so that shift and date, which tell notifications apart, always fit the column.
+        $route = Str::limit($assignment->route->name, 180);
+        $title = "No attendant: {$route} ({$assignment->shift}), {$date->format('j M Y')}";
+        $dispatchers = $this->notifier->dispatchersOf($providerId);
+
+        if (Notification::query()->where('type', 'crew_missing')->where('title', $title)->whereIn('user_id', $dispatchers->pluck('id'))->exists()) {
+            return;
+        }
+
+        $this->notifier->send(
+            $dispatchers,
+            'crew_missing',
+            $title,
+            "No trip was created because no working attendant is assigned. Update the crew on the Staff page, then generate trips again.",
+        );
     }
 
     /**
