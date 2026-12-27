@@ -67,6 +67,40 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Road routing
+    |--------------------------------------------------------------------------
+    |
+    | The route drawn on the maps follows real roads, fetched leg by leg from
+    | an OSRM server and cached. The public demo server is fine for a project;
+    | point TRANSPORT_ROUTING_URL at your own OSRM for production use.
+    |
+    */
+
+    'routing' => [
+        'enabled' => (bool) env('TRANSPORT_ROUTING_ENABLED', true),
+        'url' => env('TRANSPORT_ROUTING_URL', 'https://router.project-osrm.org/route/v1/driving'),
+        'timeout' => (int) env('TRANSPORT_ROUTING_TIMEOUT', 5),
+
+        // Only needed where PHP has no CA bundle (typical on Windows): path to a cacert.pem.
+        'ca_bundle' => env('TRANSPORT_ROUTING_CA_BUNDLE'),
+
+        // Main-road routing (prefers primary/secondary roads over alleys), from OpenStreetMap data.
+        'main_roads' => [
+            'overpass' => [
+                'https://overpass-api.de/api/interpreter',
+                'https://overpass.kumi.systems/api/interpreter',
+            ],
+            'timeout' => 150,
+            // Degrees of main-road data downloaded around the leg, so a detour via a main road is possible.
+            'padding' => 0.01,
+
+            // Degrees around each stop where every street type is downloaded (about 1 km).
+            'near_stop' => 0.009,
+        ],
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Billing
     |--------------------------------------------------------------------------
     */
@@ -79,6 +113,24 @@ return [
         'suspend_after_days' => (int) env('BILLING_SUSPEND_AFTER_DAYS', 15),
 
         'payment_methods' => ['cash', 'bkash', 'nagad', 'bank', 'card'],
+
+        // Online payments by guardians. The sandbox gateway moves no real money and is
+        // refused in production; a real bKash / Nagad / card gateway implements
+        // App\Services\Gateways\PaymentGateway and is selected here.
+        'gateway' => [
+            'driver' => env('PAYMENT_GATEWAY', 'sandbox'),
+            'attempt_minutes' => 10,
+            'max_tries' => 3,             // wrong code / PIN tries in total for one payment (a new code does not reset them)
+            'max_resends' => 3,           // new codes per payment
+            'max_attempts_per_hour' => 6, // payments one guardian can start for one invoice in an hour
+        ],
+
+        // How people say each method, for messages.
+        'method_labels' => ['bkash' => 'bKash', 'nagad' => 'Nagad', 'bank' => 'bank', 'card' => 'card'],
+
+        // Reminders go out when an unpaid invoice is this many days late (negative = before the
+        // due date). A final warning for the day before suspension is always added.
+        'reminder_days' => [-3, 0, 7],
     ],
 
 ];

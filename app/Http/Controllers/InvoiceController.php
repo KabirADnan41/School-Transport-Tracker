@@ -19,7 +19,7 @@ class InvoiceController extends Controller
 
         if ($user->hasRole(User::ROLE_GUARDIAN)) {
             $invoices = Invoice::query()
-                ->where('guardian_id', $user->guardian?->id ?? 0)
+                ->forGuardian($user->guardian)
                 ->with('student')
                 ->withSum('payments as paid_total', 'amount')
                 ->orderByDesc('billing_month')
@@ -63,10 +63,10 @@ class InvoiceController extends Controller
     {
         $user = $request->user();
         $isAdmin = $user->hasRole(User::ROLE_ADMIN) && $invoice->provider_id === $user->provider_id;
-        $isOwner = $user->hasRole(User::ROLE_GUARDIAN) && $invoice->guardian_id === $user->guardian?->id;
+        $isOwner = $invoice->isPayableBy($user);
         abort_unless($isAdmin || $isOwner, 404);
 
-        $invoice->load(['student.route', 'guardian.user', 'payments.recorder']);
+        $invoice->load(['student.route', 'guardian.user', 'allPayments.recorder', 'allPayments.voider']);
 
         return view('invoices.show', [
             'invoice' => $invoice,

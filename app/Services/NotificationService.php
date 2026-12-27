@@ -43,6 +43,16 @@ class NotificationService
             ->get();
     }
 
+    /** @return Collection<int, User> */
+    public function adminsOf(int $providerId): Collection
+    {
+        return User::query()
+            ->where('provider_id', $providerId)
+            ->where('role', User::ROLE_ADMIN)
+            ->where('is_active', true)
+            ->get();
+    }
+
     /**
      * Guardian user accounts linked to the given students.
      *

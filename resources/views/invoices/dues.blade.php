@@ -76,7 +76,11 @@
             <ul class="mt-3 divide-y divide-gray-100 text-sm">
                 @foreach ($suspended as $student)
                     <li class="flex items-center justify-between py-2">
-                        <span class="font-medium">{{ $student->name }}</span>
+                        <span class="font-medium">{{ $student->name }}
+                            @if ($student->isSuspendedByHand())
+                                <span class="ml-1 text-xs font-normal text-gray-500">(suspended by hand: lift it on the student's page)</span>
+                            @endif
+                        </span>
                         <span class="text-gray-500">{{ $student->route?->name }}</span>
                     </li>
                 @endforeach

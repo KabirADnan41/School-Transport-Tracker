@@ -31,6 +31,9 @@
         </header>
     @endauth
     <main class="container mx-auto p-4">
+        @auth
+            @include('partials.dues-banner')
+        @endauth
         @if (session('status'))
             <div class="mb-4 rounded-lg border border-green-200 bg-green-50 p-4 text-sm text-green-800" role="status">
                 <p class="font-medium">{{ session('status') }}</p>

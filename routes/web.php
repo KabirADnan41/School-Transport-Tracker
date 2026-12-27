@@ -22,6 +22,7 @@ use App\Http\Controllers\{
     HandoverController,
     IncidentController,
     InvoiceController,
+    OnlinePaymentController,
     PaymentController,
     DuesController,
     RouteChangeRequestController,
@@ -129,6 +130,15 @@ Route::middleware('auth')->group(function () {
     // R7: Billing & Dues
     Route::resource('invoices', InvoiceController::class)->only(['index', 'store', 'show']);
     Route::resource('payments', PaymentController::class)->only(['store']);
+    Route::post('payments/{payment}/void', [PaymentController::class, 'void'])->name('payments.void');
+
+    // Guardians paying online (bKash, Nagad, card).
+    Route::middleware(['role:guardian', 'throttle:20,1'])->group(function () {
+        Route::post('invoices/{invoice}/pay', [OnlinePaymentController::class, 'store'])->name('invoices.pay');
+        Route::get('payment-attempts/{attempt}', [OnlinePaymentController::class, 'show'])->name('payment-attempts.show');
+        Route::post('payment-attempts/{attempt}/confirm', [OnlinePaymentController::class, 'confirm'])->name('payment-attempts.confirm');
+        Route::post('payment-attempts/{attempt}/resend', [OnlinePaymentController::class, 'resend'])->name('payment-attempts.resend');
+    });
     Route::get('dues', [DuesController::class, 'index'])->name('dues.index');
     Route::post('dues/enforce', [DuesController::class, 'enforce'])->middleware('role:admin')->name('dues.enforce');
 

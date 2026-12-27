@@ -177,17 +177,19 @@
                         <h3 class="text-sm font-semibold">{{ $tripStop->stop->name }}</h3>
                         <ul class="mt-2 space-y-1 text-sm">
                             @foreach ($roster[$tripStop->stop_id] as $student)
-                                <li class="flex items-center justify-between gap-2">
-                                    <span @class(['text-gray-400 line-through' => $student->isSuspended()])>{{ $student->name }}</span>
-                                    @if ($student->isSuspended())
-                                        @include('partials.badge', ['tone' => 'red', 'label' => 'Suspended · do not board'])
-                                    @endif
-                                </li>
+                                <li>{{ $student->name }}</li>
                             @endforeach
                         </ul>
                     </div>
                 @endforeach
             </div>
+        </section>
+    @endif
+
+    @if ($suspendedStudents->isNotEmpty())
+        <section class="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-900">
+            <p class="font-semibold">Not on this trip: service suspended for unpaid dues</p>
+            <p class="mt-1">{{ $suspendedStudents->pluck('name')->implode(', ') }}. Do not board them. Service returns as soon as the dues are paid.</p>
         </section>
     @endif
 </div>

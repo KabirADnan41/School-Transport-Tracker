@@ -165,7 +165,7 @@ class TripService
     /**
      * Record that the bus reached a stop and raise a delay alert if it was late.
      */
-    public function recordStopArrival(TripStop $tripStop, ?CarbonInterface $at = null): ?Alert
+    public function recordStopArrival(TripStop $tripStop, ?CarbonInterface $at = null, ?CarbonInterface $now = null): ?Alert
     {
         $trip = $tripStop->trip;
 
@@ -177,7 +177,11 @@ class TripService
             throw new DomainException('This stop has already been marked as reached.');
         }
 
-        $at = CarbonImmutable::instance($at ?? now());
+        $now = CarbonImmutable::instance($now ?? now());
+        $at = CarbonImmutable::instance($at ?? $now);
+
+        $this->assertPlausibleArrival($tripStop, $at, $now);
+
         $scheduled = $tripStop->scheduledAt();
 
         $tripStop->update([
@@ -187,6 +191,40 @@ class TripService
         ]);
 
         return $this->checkAndRaiseDelayAlert($tripStop, $at);
+    }
+
+    /**
+     * A bus reaches its stops in order, never in the future, and never before
+     * the trip started or before the stop it reached last.
+     */
+    private function assertPlausibleArrival(TripStop $tripStop, CarbonImmutable $at, CarbonImmutable $now): void
+    {
+        $trip = $tripStop->trip;
+
+        $skipped = $trip->tripStops()
+            ->where('stop_order', '<', $tripStop->stop_order)
+            ->whereNull('arrived_at')
+            ->with('stop')
+            ->orderBy('stop_order')
+            ->first();
+
+        if ($skipped) {
+            throw new DomainException("Mark {$skipped->stop->name} as reached first: stops are reached in order.");
+        }
+
+        if ($at->startOfMinute()->greaterThan($now->startOfMinute())) {
+            throw new DomainException('The arrival time cannot be in the future.');
+        }
+
+        if ($trip->started_at && $at->startOfMinute()->lessThan(CarbonImmutable::instance($trip->started_at)->startOfMinute())) {
+            throw new DomainException("The trip started at {$trip->started_at->format('g:i A')}, so the bus cannot have arrived earlier.");
+        }
+
+        $previous = $trip->tripStops()->where('stop_order', '<', $tripStop->stop_order)->whereNotNull('arrived_at')->orderByDesc('stop_order')->first();
+
+        if ($previous && $at->startOfMinute()->lessThan(CarbonImmutable::instance($previous->arrived_at)->startOfMinute())) {
+            throw new DomainException("The bus reached the previous stop at {$previous->arrived_at->format('g:i A')}, so it cannot have arrived here earlier.");
+        }
     }
 
     /**
@@ -240,6 +278,13 @@ class TripService
     public function checkAndRaiseDelayAlert(TripStop $tripStop, ?CarbonInterface $now = null): ?Alert
     {
         if (! $tripStop->isDelayed()) {
+            // Reached in good time (or corrected to it): a delay alert raised for this stop no longer applies.
+            Alert::query()
+                ->where('trip_stop_id', $tripStop->id)
+                ->whereIn('status', [Alert::STATUS_OPEN, Alert::STATUS_ACKNOWLEDGED])
+                ->get()
+                ->each->resolve();
+
             return null;
         }
 

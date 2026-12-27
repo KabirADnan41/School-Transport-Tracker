@@ -18,6 +18,9 @@ Artisan::command('inspire', function () {
 |
 */
 
+// Map routes: work out the main-road path between stops (new routes, or legs that failed earlier).
+Schedule::command('transport:warm-routes')->dailyAt('03:30')->withoutOverlapping();
+
 // Automatic trip scheduling: build today's trips before the morning run.
 Schedule::command('trips:generate')->dailyAt('05:00')->withoutOverlapping();
 
@@ -29,3 +32,6 @@ Schedule::command('billing:generate-invoices')->monthlyOn(1, '06:00');
 
 // Overdue suspension: suspend or restore service once a day.
 Schedule::command('billing:enforce-suspensions')->dailyAt('07:00');
+
+// Reminders for unpaid invoices: before the due date, on it, a week late and the day before suspension.
+Schedule::command('billing:send-reminders')->dailyAt('08:00');

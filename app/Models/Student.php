@@ -48,15 +48,24 @@ class Student extends Model
         return $this->status === self::STATUS_SUSPENDED;
     }
 
+    public const SUSPENDED_FOR_DUES = 'dues';
+    public const SUSPENDED_BY_HAND = 'manual';
+
+    /** Suspended by someone, not by the unpaid-fees rule: payments and the nightly check leave it alone. */
+    public function isSuspendedByHand(): bool
+    {
+        return $this->isSuspended() && $this->suspension_source === self::SUSPENDED_BY_HAND;
+    }
+
     public function suspendService(): void
     {
-        $this->update(['status' => self::STATUS_SUSPENDED]);
+        $this->update(['status' => self::STATUS_SUSPENDED, 'suspension_source' => self::SUSPENDED_FOR_DUES]);
     }
 
     public function liftSuspension(): void
     {
         if ($this->isSuspended()) {
-            $this->update(['status' => self::STATUS_ACTIVE]);
+            $this->update(['status' => self::STATUS_ACTIVE, 'suspension_source' => null]);
         }
     }
 }

@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\DB;
 
 class Invoice extends Model
 {
@@ -43,9 +44,29 @@ class Invoice extends Model
         return $this->belongsTo(Guardian::class);
     }
 
+    /** Payments that count: voided ones are left out of every total. */
     public function payments(): HasMany
     {
-        return $this->hasMany(Payment::class)->latest('paid_at');
+        return $this->hasMany(Payment::class)->whereNull('voided_at')->latest('paid_at');
+    }
+
+    /** Every payment ever entered, voided ones included (for the history on the invoice page). */
+    public function allPayments(): HasMany
+    {
+        return $this->hasMany(Payment::class)->latest('paid_at')->latest('id');
+    }
+
+    /** Invoices of the children this guardian is linked to (not only the ones billed to them). */
+    public function scopeForGuardian(Builder $query, ?Guardian $guardian): void
+    {
+        $query->whereIn('student_id', DB::table('guardian_student')->where('guardian_id', $guardian?->id ?? 0)->select('student_id'));
+    }
+
+    public function isPayableBy(User $user): bool
+    {
+        return $user->hasRole(User::ROLE_GUARDIAN)
+            && $user->guardian !== null
+            && DB::table('guardian_student')->where('guardian_id', $user->guardian->id)->where('student_id', $this->student_id)->exists();
     }
 
     /** Invoices with money still owed. */

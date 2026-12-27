@@ -2,7 +2,13 @@
 
 namespace App\Providers;
 
+use App\Services\Gateways\PaymentGateway;
+use App\Services\Gateways\SandboxGateway;
+use App\Models\Invoice;
+use App\Models\User;
+use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
+use RuntimeException;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -11,7 +17,19 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        // Online payments go through one gateway. The sandbox is for development only.
+        $this->app->bind(PaymentGateway::class, function () {
+            $driver = config('transport.billing.gateway.driver');
+
+            if ($driver === 'sandbox' && $this->app->isProduction()) {
+                throw new RuntimeException('The sandbox payment gateway cannot be used in production. Set PAYMENT_GATEWAY to a real gateway.');
+            }
+
+            return match ($driver) {
+                'sandbox' => new SandboxGateway,
+                default => throw new RuntimeException("Unknown payment gateway [{$driver}]."),
+            };
+        });
     }
 
     /**
@@ -19,6 +37,15 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        //
+        // Guardians see their unpaid transport fees at the top of every page.
+        View::composer('partials.dues-banner', function ($view) {
+            $user = auth()->user();
+            $guardian = $user?->role === User::ROLE_GUARDIAN ? $user->guardian : null;
+
+            $view->with('dues', $guardian
+                ? Invoice::outstanding()->forGuardian($guardian)->with('student')->orderBy('due_date')->get()
+                    ->filter(fn (Invoice $invoice) => (float) $invoice->balance() > 0)
+                : collect());
+        });
     }
 }

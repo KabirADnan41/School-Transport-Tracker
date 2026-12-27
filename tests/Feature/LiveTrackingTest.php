@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Alert;
 use App\Models\LocationPing;
 use App\Models\Provider;
 use App\Models\Route;
@@ -184,7 +185,7 @@ class LiveTrackingTest extends TestCase
     {
         $this->at('2026-11-16 07:00:00');
         $this->trips->startTrip($this->dhanmondi);
-        $this->trips->recordStopArrival($this->stop('Dhanmondi 27'), CarbonImmutable::parse('2026-11-16 07:01:00'));
+        $this->trips->recordStopArrival($this->stop('Dhanmondi 27'), CarbonImmutable::parse('2026-11-16 07:01:00'), CarbonImmutable::parse('2026-11-16 07:01:00'));
 
         // Lalmatia was due at 07:10 and the bus is still not there at 07:18.
         $this->at('2026-11-16 07:18:00');
@@ -198,8 +199,8 @@ class LiveTrackingTest extends TestCase
     {
         $this->at('2026-11-16 07:00:00');
         $this->trips->startTrip($this->dhanmondi);
-        $this->trips->recordStopArrival($this->stop('Dhanmondi 27'), CarbonImmutable::parse('2026-11-16 07:00:00'));
-        $this->trips->recordStopArrival($this->stop('Lalmatia Block D'), CarbonImmutable::parse('2026-11-16 07:12:00'));
+        $this->trips->recordStopArrival($this->stop('Dhanmondi 27'), CarbonImmutable::parse('2026-11-16 07:00:00'), CarbonImmutable::parse('2026-11-16 07:00:00'));
+        $this->trips->recordStopArrival($this->stop('Lalmatia Block D'), CarbonImmutable::parse('2026-11-16 07:12:00'), CarbonImmutable::parse('2026-11-16 07:12:00'));
 
         $this->actingAs($this->user('guardian@example.com'))->getJson(route('trips.live', $this->dhanmondi))
             ->assertJsonPath('children.0.reached', true)
@@ -214,14 +215,14 @@ class LiveTrackingTest extends TestCase
         $this->trips->startTrip($this->dhanmondi);
         $guardian = $this->user('guardian2@example.com'); // Rumana, Shyamoli Square (07:30)
 
-        $this->trips->recordStopArrival($this->stop('Dhanmondi 27'), CarbonImmutable::parse('2026-11-16 07:04:00'));
+        $this->trips->recordStopArrival($this->stop('Dhanmondi 27'), CarbonImmutable::parse('2026-11-16 07:04:00'), CarbonImmutable::parse('2026-11-16 07:04:00'));
         $this->at('2026-11-16 07:05:00');
         $this->actingAs($guardian)->getJson(route('trips.live', $this->dhanmondi))
             ->assertJsonPath('stops.1.expected', '7:14 AM')
             ->assertJsonPath('children.0.expected', '7:34 AM');
 
         // The next arrival is 12 minutes late: everything after it moves again.
-        $this->trips->recordStopArrival($this->stop('Lalmatia Block D'), CarbonImmutable::parse('2026-11-16 07:22:00'));
+        $this->trips->recordStopArrival($this->stop('Lalmatia Block D'), CarbonImmutable::parse('2026-11-16 07:22:00'), CarbonImmutable::parse('2026-11-16 07:22:00'));
         $this->at('2026-11-16 07:23:00');
         $this->actingAs($guardian)->getJson(route('trips.live', $this->dhanmondi))
             ->assertJsonPath('delay_minutes', 12)
@@ -234,7 +235,7 @@ class LiveTrackingTest extends TestCase
     {
         $this->at('2026-11-16 06:55:00');
         $this->trips->startTrip($this->dhanmondi);
-        $this->trips->recordStopArrival($this->stop('Dhanmondi 27'), CarbonImmutable::parse('2026-11-16 06:56:00'));
+        $this->trips->recordStopArrival($this->stop('Dhanmondi 27'), CarbonImmutable::parse('2026-11-16 06:56:00'), CarbonImmutable::parse('2026-11-16 06:56:00'));
 
         $this->at('2026-11-16 06:57:00');
         $this->actingAs($this->user('guardian@example.com'))->getJson(route('trips.live', $this->dhanmondi))
@@ -251,7 +252,7 @@ class LiveTrackingTest extends TestCase
     {
         $this->at('2026-11-16 07:00:00');
         $this->trips->startTrip($this->dhanmondi);
-        $this->trips->recordStopArrival($this->stop('Dhanmondi 27'), CarbonImmutable::parse('2026-11-16 07:02:00'));
+        $this->trips->recordStopArrival($this->stop('Dhanmondi 27'), CarbonImmutable::parse('2026-11-16 07:02:00'), CarbonImmutable::parse('2026-11-16 07:02:00'));
 
         // The driver tapped "Arrived" at 07:02 but the bus really arrived at 07:12.
         $this->at('2026-11-16 07:13:00');
@@ -279,8 +280,8 @@ class LiveTrackingTest extends TestCase
     {
         $this->at('2026-11-16 07:00:00');
         $this->trips->startTrip($this->dhanmondi);
-        $this->trips->recordStopArrival($this->stop('Dhanmondi 27'), CarbonImmutable::parse('2026-11-16 07:03:00'));
-        $this->trips->recordStopArrival($this->stop('Lalmatia Block D'), CarbonImmutable::parse('2026-11-16 07:12:00'));
+        $this->trips->recordStopArrival($this->stop('Dhanmondi 27'), CarbonImmutable::parse('2026-11-16 07:03:00'), CarbonImmutable::parse('2026-11-16 07:03:00'));
+        $this->trips->recordStopArrival($this->stop('Lalmatia Block D'), CarbonImmutable::parse('2026-11-16 07:12:00'), CarbonImmutable::parse('2026-11-16 07:12:00'));
         $this->at('2026-11-16 07:15:00');
         $driver = $this->user('driver@example.com');
 
@@ -357,6 +358,65 @@ class LiveTrackingTest extends TestCase
 
         $this->actingAs($this->user('dispatcher@example.com'))->get(route('trips.show', $this->dhanmondi))
             ->assertOk()->assertSee('Live location')->assertSee('data-live-trip', false);
+    }
+
+    // Arrival checks and delay alerts after a correction
+
+    public function test_stops_have_to_be_reached_in_order(): void
+    {
+        $this->at('2026-11-16 06:58:00');
+        $this->trips->startTrip($this->dhanmondi);
+        $this->at('2026-11-16 07:30:00');
+        $driver = $this->user('driver@example.com');
+
+        $this->actingAs($driver)->post(route('trip-stops.arrive', $this->stop('Mohammadpur Town Hall')))
+            ->assertSessionHasErrors(['trip' => 'Mark Dhanmondi 27 as reached first: stops are reached in order.']);
+        $this->assertNull($this->stop('Mohammadpur Town Hall')->fresh()->arrived_at);
+
+        $this->actingAs($driver)->post(route('trip-stops.arrive', $this->stop('Dhanmondi 27')))->assertSessionHasNoErrors();
+        $this->actingAs($driver)->post(route('trip-stops.arrive', $this->stop('Mohammadpur Town Hall')))
+            ->assertSessionHasErrors(['trip' => 'Mark Lalmatia Block D as reached first: stops are reached in order.']);
+    }
+
+    public function test_an_arrival_time_cannot_be_in_the_future_or_before_the_trip_or_the_previous_stop(): void
+    {
+        $this->at('2026-11-16 07:00:00');
+        $this->trips->startTrip($this->dhanmondi);
+        $driver = $this->user('driver@example.com');
+        $arrive = fn (string $stop, string $time) => $this->actingAs($driver)->post(route('trip-stops.arrive', $this->stop($stop)), ['arrived_time' => $time]);
+
+        $arrive('Dhanmondi 27', '07:30')->assertSessionHasErrors(['trip' => 'The arrival time cannot be in the future.']);
+        $arrive('Dhanmondi 27', '03:00')->assertSessionHasErrors('trip');
+        $this->assertNull($this->stop('Dhanmondi 27')->fresh()->arrived_at);
+
+        $this->at('2026-11-16 07:10:00');
+        $arrive('Dhanmondi 27', '07:05')->assertSessionHasNoErrors();
+        $arrive('Lalmatia Block D', '07:01')->assertSessionHasErrors(['trip' => 'The bus reached the previous stop at 7:05 AM, so it cannot have arrived here earlier.']);
+        $this->assertNull($this->stop('Lalmatia Block D')->fresh()->arrived_at);
+    }
+
+    public function test_correcting_an_arrival_to_on_time_resolves_its_delay_alert_and_a_smaller_delay_lowers_it(): void
+    {
+        $this->at('2026-11-16 07:00:00');
+        $this->trips->startTrip($this->dhanmondi);
+        $driver = $this->user('driver@example.com');
+        $first = $this->stop('Dhanmondi 27'); // due 07:00
+
+        $this->at('2026-11-16 07:40:00');
+        $this->actingAs($driver)->post(route('trip-stops.arrive', $first));
+        $alert = Alert::where('trip_stop_id', $first->id)->firstOrFail();
+        $this->assertSame([Alert::SEVERITY_CRITICAL, Alert::STATUS_OPEN, 40], [$alert->severity, $alert->status, $alert->delay_minutes]);
+
+        // It was really 07:20: still late, but less.
+        $this->actingAs($driver)->patch(route('trip-stops.arrival.update', $first), ['arrived_time' => '07:20']);
+        $alert->refresh();
+        $this->assertSame([Alert::severityFor(20), Alert::STATUS_OPEN, 20], [$alert->severity, $alert->status, $alert->delay_minutes]);
+
+        // And in fact on time: nothing is late any more.
+        $this->actingAs($driver)->patch(route('trip-stops.arrival.update', $first), ['arrived_time' => '07:01']);
+        $alert->refresh();
+        $this->assertSame(Alert::STATUS_RESOLVED, $alert->status);
+        $this->assertNotNull($alert->resolved_at);
     }
 
     private function at(string $time): void
