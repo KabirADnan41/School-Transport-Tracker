@@ -146,6 +146,9 @@ class HandoverService
             $locked->update([
                 'handover_status' => BoardingEvent::HANDOVER_VERIFIED,
                 'authorized_pickup_id' => $pickup?->id,
+                // Copied so the record still names who took the child after the pickup is deleted.
+                'pickup_name' => $pickup?->name,
+                'pickup_relation' => $pickup?->relation,
                 'dropped_off_at' => now(),
                 'handover_recorded_by' => $actor->id,
                 'handover_note' => $cleanNote,

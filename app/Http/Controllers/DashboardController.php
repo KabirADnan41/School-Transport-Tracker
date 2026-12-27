@@ -29,6 +29,10 @@ class DashboardController extends Controller
         ],
         User::ROLE_DISPATCHER => [
             ['trips.index', 'Trips', "Today's trips and live status"],
+            ['routes.index', 'Routes & Stops', 'Configure routes, stop order and monthly fees'],
+            ['vehicles.index', 'Vehicles', 'Fleet, capacity and fitness certificates'],
+            ['staff.index', 'Staff', 'Drivers, attendants and crew assignments'],
+            ['students.index', 'Students', 'Enrolment and stop allocation'],
             ['holidays.index', 'Holidays', 'Days when no trips are generated'],
             ['alerts.index', 'Alerts', 'Delays and head-count mismatches'],
             ['handover.index', 'Handover & Drop Exceptions', 'Monitor unattended drop cases and record final handovers'],

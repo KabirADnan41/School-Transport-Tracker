@@ -629,3 +629,19 @@ Not verified / limitations
 - R14 stop used by past trips cannot be deleted; `trips.checklist` limited to index/store; AM/PM inputs have `aria-label`; `failure_reason` cut to fit VARCHAR(255), keeping the refund reference.
 
 **Verification**: `tests/Feature/HardeningTest.php` (10, red then green); full SQLite suite 343 tests, 2006 assertions, 1 skipped, 0 failures. Not run: MySQL, browser, independent §27 review (not allowed to this agent).
+---
+
+## 2026-12-28 · Domain hardening R6-R10 · branch `work/hard-domain` (local only, base `1fe0a3d`)
+
+**Changes**
+- R7 `TripService::startTrip`: trip must be dated the day of the start, vehicle active with valid fitness, and the passed checklist from that day (`Trip::canStart`). The checklist save always stamps `updated_at`, so identical answers resubmitted today count.
+- R8 `Route::seatError`: one check (locks the route; riders + approved unapplied route changes vs the smallest bus) used by enrolment, move/reactivation in `StudentController::update`, `RouteChangeService::approve`, crew assignment save and vehicle capacity reduction. Lock order: vehicle, route, student.
+- R9 dispatch may mark "no one at stop" when `Trip::hasAttendant()` is false; button shown then.
+- R10 dispatcher dashboard: Routes, Vehicles, Staff, Students links.
+- R6 migration `2026_12_30_000001`: `boarding_events.pickup_name` / `pickup_relation`, copied at handover, backfilled for existing rows; history reads these.
+
+**Decisions**: a replacement bus no smaller than the one it replaces is allowed on an already overfull route; raising capacity is never blocked; inactive students can be saved on a full route (they hold no seat); `applyDue` still counts real riders only.
+
+**Verification**: new `DomainHardeningTest` 10 tests (all failed first); full SQLite suite 343 tests, 2005 assertions, 1 skipped. No existing test changed. Not run: MySQL (locks untested), browser, independent §27 review.
+
+**Deploy**: run the migration.

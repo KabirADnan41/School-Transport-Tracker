@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Models\Vehicle;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
@@ -23,13 +24,7 @@ class StaffAssignmentController extends Controller
     {
         $assignment = new StaffAssignment($this->validated($request));
 
-        if ($error = $this->conflict($assignment)) {
-            return back()->withErrors(['assignment' => $error])->withInput();
-        }
-
-        $assignment->save();
-
-        return redirect()->route('staff.index')->with('status', 'Crew assigned.');
+        return $this->save($assignment, 'Crew assigned.');
     }
 
     public function edit(Request $request, StaffAssignment $assignment): View
@@ -45,13 +40,7 @@ class StaffAssignmentController extends Controller
 
         $assignment->fill($this->validated($request));
 
-        if ($error = $this->conflict($assignment)) {
-            return back()->withErrors(['assignment' => $error])->withInput();
-        }
-
-        $assignment->save();
-
-        return redirect()->route('staff.index')->with('status', 'Assignment updated.');
+        return $this->save($assignment, 'Assignment updated.');
     }
 
     public function destroy(Request $request, StaffAssignment $assignment): RedirectResponse
@@ -60,6 +49,41 @@ class StaffAssignmentController extends Controller
         $assignment->delete();
 
         return redirect()->route('staff.index')->with('status', 'Assignment removed. Existing trips are not affected.');
+    }
+
+    private function save(StaffAssignment $assignment, string $status): RedirectResponse
+    {
+        return DB::transaction(function () use ($assignment, $status) {
+            // Locks before any plain read, vehicle then route (the order VehicleController uses).
+            Vehicle::query()->lockForUpdate()->findOrFail($assignment->vehicle_id);
+            Route::query()->lockForUpdate()->findOrFail($assignment->route_id);
+
+            if ($error = $this->conflict($assignment) ?? $this->seatProblem($assignment)) {
+                return back()->withErrors(['assignment' => $error])->withInput();
+            }
+
+            $assignment->save();
+
+            return redirect()->route('staff.index')->with('status', $status);
+        });
+    }
+
+    /** A bus put on a route must seat its riders; editing only the crew is never blocked by this. */
+    private function seatProblem(StaffAssignment $assignment): ?string
+    {
+        if (! $assignment->is_active || ! $assignment->isDirty(['route_id', 'vehicle_id', 'is_active'])) {
+            return null;
+        }
+
+        $capacity = $assignment->vehicle()->first()->capacity;
+
+        // A replacement no smaller than the bus it takes over from never makes things worse.
+        if ($assignment->exists && ! $assignment->isDirty(['route_id', 'is_active'])
+            && $capacity >= Vehicle::find($assignment->getOriginal('vehicle_id'))?->capacity) {
+            return null;
+        }
+
+        return Route::seatError($assignment->route_id, capacity: $capacity);
     }
 
     private function conflict(StaffAssignment $assignment): ?string
