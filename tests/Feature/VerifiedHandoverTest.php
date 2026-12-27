@@ -581,8 +581,18 @@ class VerifiedHandoverTest extends TestCase
         }
         $this->assertNull($this->tripA->fresh()->attendant_id);
 
-        $this->actingAs($this->dispatcherA)->post($url, ['attendant_id' => $spare->id])->assertSessionHas('status');
+        $this->actingAs($this->dispatcherA)->post($url, ['attendant_id' => $spare->id, 'reason' => str_repeat('x', 201)])
+            ->assertSessionHasErrors('reason');
+        $this->assertSame(0, HandoverCaseNote::count());
 
+        $this->actingAs($this->dispatcherA)->post($url, ['attendant_id' => $spare->id, 'reason' => 'Amy is ill'])->assertSessionHas('status');
+
+        $note = HandoverCaseNote::sole();
+        $this->assertSame(
+            [$this->tripA->id, $this->dispatcherA->id, 'Replacement attendant assigned: Rita. Reason: Amy is ill'],
+            [$note->trip_id, $note->user_id, $note->note],
+        );
+        $this->assertNotNull($note->created_at);
         $this->assertSame($spare->id, $this->tripA->fresh()->attendant_id);
         $this->assertSame(BoardingEvent::HANDOVER_PENDING, $this->event->fresh()->handover_status);
         $this->assertNull($this->event->fresh()->dropped_off_at);

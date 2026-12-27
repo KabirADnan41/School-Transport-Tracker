@@ -91,9 +91,9 @@ class TripController extends Controller
     public function assignAttendant(Request $request, Trip $trip): RedirectResponse
     {
         abort_unless($trip->provider_id === $request->user()->provider_id, 404);
-        $data = $request->validate(['attendant_id' => ['required', 'integer']]);
+        $data = $request->validate(['attendant_id' => ['required', 'integer'], 'reason' => ['nullable', 'string', 'max:200']]);
 
-        $attendant = $this->trips->assignReplacementAttendant($trip, (int) $data['attendant_id']);
+        $attendant = $this->trips->assignReplacementAttendant($trip, (int) $data['attendant_id'], $request->user(), $data['reason'] ?? null);
 
         return back()->with('status', "{$attendant->name} is now the attendant on this trip. No child's handover has changed.");
     }

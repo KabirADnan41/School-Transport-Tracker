@@ -99,13 +99,16 @@ class BoardingController extends Controller
         abort_unless(($event || (int) $student->route_id === (int) $trip->route_id)
             && ((int) $stopId === (int) $tripStop->stop_id || ! $trip->tripStops()->where('stop_id', $stopId)->exists()), 404);
 
-        $data = $request->validate(['status' => ['required', Rule::in(array_keys(BoardingEvent::BOARDING_MARKS))]]);
+        $data = $request->validate([
+            'status' => ['required', Rule::in(array_keys(BoardingEvent::BOARDING_MARKS))],
+            'reason' => ['nullable', 'string', 'max:450'],
+        ]);
 
         $boarding = $data['status'] === BoardingEvent::BOARDING_BOARDED;
         abort_if($isDispatcher && $boarding && $trip->hasAttendant(), 403);
 
         try {
-            $this->handovers->markAttendance($trip, $student, $user, $data['status']);
+            $this->handovers->markAttendance($trip, $student, $user, $data['status'], $data['reason'] ?? null);
         } catch (DomainException $e) {
             return back()->withErrors(['boarding' => $e->getMessage()]);
         }

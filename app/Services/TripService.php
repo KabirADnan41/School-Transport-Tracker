@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Alert;
+use App\Models\HandoverCaseNote;
 use App\Models\Holiday;
 use App\Models\Notification;
 use App\Models\Route;
@@ -205,9 +206,9 @@ class TripService
      * Put a replacement attendant on a scheduled or running trip that has no working one (F3).
      * Releases no one: handover still goes through F14.
      */
-    public function assignReplacementAttendant(Trip $trip, int $attendantId): User
+    public function assignReplacementAttendant(Trip $trip, int $attendantId, User $actor, ?string $reason = null): User
     {
-        return DB::transaction(function () use ($trip, $attendantId) {
+        return DB::transaction(function () use ($trip, $attendantId, $actor, $reason) {
             $locked = Trip::query()->lockForUpdate()->findOrFail($trip->id);
             // Locked so one person cannot be put on two trips at once.
             $attendant = User::query()
@@ -236,6 +237,12 @@ class TripService
             }
 
             $locked->update(['attendant_id' => $attendant->id]);
+
+            HandoverCaseNote::create([
+                'trip_id' => $locked->id,
+                'user_id' => $actor->id,
+                'note' => "Replacement attendant assigned: {$attendant->name}.".($reason ? " Reason: {$reason}" : ''),
+            ]);
 
             return $attendant;
         });

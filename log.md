@@ -729,3 +729,22 @@ Not verified / limitations
 - Existing databases need `php artisan migrate`. Old rows with method `dispatcher` keep their "Dispatcher override" label.
 - Not changed: dispatch can still correct a boarded, not-yet-handed-over child (even PIN-locked) to absent/no-show (F11), which lets the trip close.
 - Replacement attendant assignment still does not record who assigned or why.
+
+## 2026-12-28: close the dispatcher off-van correction gap (feature/final-project-completion)
+
+**Changes**
+- `HandoverService::markAttendance`: dispatch cannot take a boarded child off the van (absent / no-show) while a guardian is PIN-locked or the child has an unresolved pin-lock or unattended alert (on any trip). Otherwise a written reason is required and stored as a `HandoverCaseNote` (user, time). Existing guardian and dispatcher notifications unchanged.
+- `attendant/stop.blade.php`: reason field (aria-label, inline error) on the dispatcher's correction control only. Attendant behaviour unchanged.
+- Replacement attendant assignment now writes a case note with user, time and optional reason (new field on the trip page).
+- Migration `2026_12_31_000004`: `handover_case_notes.boarding_event_id` nullable, new nullable `trip_id`.
+
+**Tests updated for the new expectation**
+- `BoardingAttendanceTest`: the `mark()` helper sends a reason when the user is the dispatcher; two tests added.
+- `ReconciliationTest::test_dispatch_can_take_an_off_stop_child_off_the_van` sends a reason.
+- `VerifiedHandoverTest::test_dispatch_assigns_a_replacement_attendant_without_releasing_anyone` also checks the note.
+
+**Verification:** new tests failed first; full SQLite suite 397 tests, 2454 assertions, 1 skipped, passing; migration up, rollback and up again on a scratch SQLite file. Not run: MySQL, browser, independent review.
+
+**Limitations**
+- Existing databases need `php artisan migrate`.
+- Correction and replacement notes are recorded but not shown on any page (replacement notes have no screen at all).

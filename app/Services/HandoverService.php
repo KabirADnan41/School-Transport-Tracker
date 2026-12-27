@@ -402,18 +402,21 @@ class HandoverService
      * the trip has no working attendant: then dispatch marks as the attendant would.
      * A child on this trip's roster stays on it even if moved, suspended or made inactive
      * since (boarding one who is no longer active warns dispatch).
+     * Dispatch cannot take a child off the van while a guardian is PIN-locked or a pin-lock or
+     * unattended alert is unresolved, and otherwise must give a reason, which is recorded.
      *
      * @param  string  $status  a key of BoardingEvent::BOARDING_MARKS
      */
-    public function markAttendance(Trip $trip, Student $student, User $actor, string $status): BoardingEvent
+    public function markAttendance(Trip $trip, Student $student, User $actor, string $status, ?string $reason = null): BoardingEvent
     {
+        $reason = trim((string) $reason);
         $boarding = $status === BoardingEvent::BOARDING_BOARDED;
 
         if ((int) $student->provider_id !== (int) $trip->provider_id) {
             throw new DomainException('This student is not assigned to this route.');
         }
 
-        return DB::transaction(function () use ($trip, $student, $actor, $status, $boarding) {
+        return DB::transaction(function () use ($trip, $student, $actor, $status, $boarding, $reason) {
             // Locking the trip serialises first-time marks, which have no boarding row to lock yet.
             // Status is read under the lock: the trip may have been closed since the page was loaded.
             $locked = $this->lockTrip($trip->id)->load('route');
@@ -460,6 +463,28 @@ class HandoverService
 
             if ($correctionsOnly && ! $takenOffVan) {
                 throw new DomainException('Dispatch can only correct a child who is marked as boarded.');
+            }
+
+            // Otherwise a correction would let the trip close around an open safety case.
+            if ($takenOffVan) {
+                $openCase = Alert::query()
+                    ->whereIn('type', [Alert::TYPE_PIN_LOCK, Alert::TYPE_UNATTENDED_DROP])
+                    ->where('status', '!=', Alert::STATUS_RESOLVED)
+                    ->whereHas('boardingEvent', fn ($q) => $q->where('student_id', $student->id))
+                    ->exists();
+
+                if ($openCase || $this->lockGuardiansOf($student)->contains->pin_locked) {
+                    throw new DomainException("{$student->name} has a locked handover or an open safety alert. Settle that first; the child stays marked as boarded.");
+                }
+
+                if ($reason === '') {
+                    throw ValidationException::withMessages(['reason' => "Enter why {$student->name} is being taken off the van."]);
+                }
+
+                $event->caseNotes()->create([
+                    'user_id' => $actor->id,
+                    'note' => 'Boarded to '.BoardingEvent::BOARDING_MARKS[$status].": {$reason}",
+                ]);
             }
 
             $correction = $event && $event->boarding_status !== BoardingEvent::BOARDING_PENDING;

@@ -488,7 +488,7 @@ class ReconciliationTest extends TestCase
         $omar = $this->offStopStudent('Omar Offstop');
         $this->mark($omar, 'boarded');
 
-        $this->actingAs($this->dispatcher)->post(route('boarding.mark', [$this->trip->tripStops()->first(), $omar]), ['status' => 'absent'])
+        $this->actingAs($this->dispatcher)->post(route('boarding.mark', [$this->trip->tripStops()->first(), $omar]), ['status' => 'absent', 'reason' => 'Parent collected him'])
             ->assertSessionHas('status');
     }
 

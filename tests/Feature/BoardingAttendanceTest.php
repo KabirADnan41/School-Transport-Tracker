@@ -3,6 +3,8 @@
 namespace Tests\Feature;
 
 use App\Models\BoardingEvent;
+use App\Models\HandoverCaseNote;
+use App\Models\Alert;
 use App\Models\Guardian;
 use App\Models\Notification;
 use App\Models\Provider;
@@ -165,6 +167,61 @@ class BoardingAttendanceTest extends TestCase
         $this->assertSame('boarding_corrected', $toDispatch->type);
         $this->assertStringContainsString($this->dispatcher->name, $toDispatch->body);
         $this->assertStringContainsString('Correction', Notification::where('user_id', $this->guardianUser->id)->sole()->body);
+    }
+
+    public function test_dispatch_cannot_take_a_child_off_the_van_while_locked_or_alerted(): void
+    {
+        $this->mark('boarded');
+        $event = BoardingEvent::sole();
+        $refused = function (string $why) {
+            foreach (['absent', 'no_show'] as $status) {
+                $this->mark($status, $this->dispatcher)->assertSessionHasErrors('boarding');
+            }
+            $this->assertSame(BoardingEvent::BOARDING_BOARDED, BoardingEvent::sole()->boarding_status, $why);
+            $this->assertSame(0, HandoverCaseNote::count(), $why);
+        };
+
+        $guardian = Guardian::where('user_id', $this->guardianUser->id)->sole();
+        $guardian->update(['pin_locked' => true]);
+        $refused('guardian PIN locked');
+        $guardian->update(['pin_locked' => false]);
+
+        foreach ([Alert::TYPE_PIN_LOCK, Alert::TYPE_UNATTENDED_DROP] as $type) {
+            $alert = Alert::create([
+                'provider_id' => $this->provider->id, 'trip_id' => $event->trip_id, 'boarding_event_id' => $event->id,
+                'type' => $type, 'severity' => Alert::SEVERITY_CRITICAL, 'status' => Alert::STATUS_ACKNOWLEDGED, 'message' => 'x',
+            ]);
+            $refused($type);
+            $alert->resolve();
+        }
+
+        $this->mark('absent', $this->dispatcher)->assertSessionHas('status');
+    }
+
+    public function test_dispatch_must_give_a_reason_which_is_recorded(): void
+    {
+        $this->mark('boarded');
+        $url = route('boarding.mark', [$this->tripStop, $this->student]);
+
+        foreach ([null, '   ', str_repeat('x', 451)] as $reason) {
+            $this->actingAs($this->dispatcher)->post($url, ['status' => 'absent', 'reason' => $reason])->assertSessionHasErrors('reason');
+        }
+        $this->assertSame(BoardingEvent::BOARDING_BOARDED, BoardingEvent::sole()->boarding_status);
+
+        $this->actingAs($this->dispatcher)->followingRedirects()->from(route('boarding.index'))
+            ->post($url, ['status' => 'absent', 'student' => $this->student->id])
+            ->assertSee('aria-label="Reason for correcting Arif Ahmed"', false)
+            ->assertSee('id="reason-error-'.$this->student->id.'"', false);
+
+        $this->actingAs($this->dispatcher)->post($url, ['status' => 'absent', 'reason' => 'Parent collected him before departure'])
+            ->assertSessionHas('status');
+
+        $note = HandoverCaseNote::sole();
+        $this->assertSame(
+            [BoardingEvent::sole()->id, $this->dispatcher->id, 'Boarded to Absent: Parent collected him before departure'],
+            [$note->boarding_event_id, $note->user_id, $note->note],
+        );
+        $this->assertNotNull($note->created_at);
     }
 
     public function test_dispatch_can_only_correct_a_boarded_child(): void
@@ -352,7 +409,8 @@ class BoardingAttendanceTest extends TestCase
     {
         return $this->actingAs($user ?? $this->attendant)->post(
             route('boarding.mark', [$tripStop ?? $this->tripStop, $student ?? $this->student]),
-            ['status' => $status],
+            // Dispatch must say why when taking a child off the van; attendants send no reason.
+            ['status' => $status] + ($user?->is($this->dispatcher) ? ['reason' => 'Driver confirmed by phone'] : []),
         );
     }
 
