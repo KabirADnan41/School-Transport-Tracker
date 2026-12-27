@@ -108,9 +108,11 @@ Route::middleware('auth')->group(function () {
     });
 
     // R5: Child Safety, Boarding & Handover
-    Route::resource('boarding', BoardingController::class);
     Route::resource('absences', AbsenceRequestController::class);
     Route::middleware('role:attendant,dispatcher')->group(function () {
+        // F11: the dispatcher may look; only the trip's assigned attendant marks.
+        Route::get('boarding', [BoardingController::class, 'index'])->name('boarding.index');
+        Route::post('boarding/trip-stops/{tripStop}/students/{student}', [BoardingController::class, 'store'])->middleware('role:attendant')->name('boarding.mark');
         Route::get('handover', [HandoverController::class, 'index'])->name('handover.index');
         Route::post('handover/{boardingEvent}/verify', [HandoverController::class, 'verify'])->name('handover.verify');
         Route::post('handover/{boardingEvent}/unattended', [HandoverController::class, 'markUnattended'])->name('handover.unattended');

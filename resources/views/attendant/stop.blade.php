@@ -1,7 +1,100 @@
 @extends('layouts.app')
 
+@php
+    use App\Models\BoardingEvent;
+    use App\Models\Student;
+
+    $markTone = ['boarded' => 'green', 'absent' => 'gray', 'no_show' => 'red'];
+@endphp
+
 @section('content')
-<div class="p-6 bg-white rounded-lg shadow">
-    <h1 class="text-xl font-bold">Attendant - Stop</h1>
+<div class="space-y-6">
+    <div class="flex flex-wrap items-center justify-between gap-4 rounded-xl bg-white p-6 shadow">
+        <div>
+            <a href="{{ route('dashboard') }}" class="text-sm text-gray-600 hover:underline">&larr; Dashboard</a>
+            <h1 class="mt-1 text-2xl font-bold">Boarding attendance</h1>
+            <p class="mt-1 text-sm text-gray-600">
+                {{ $canMark ? 'At each stop, mark every child as boarded, absent or no-show. Guardians are told at once.' : 'Who has boarded on the trips that are running now.' }}
+            </p>
+        </div>
+        @if ($tripFilterId)
+            <a href="{{ route('boarding.index') }}" class="rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium hover:bg-gray-100">
+                Show all trips
+            </a>
+        @endif
+    </div>
+
+    @forelse ($trips as $trip)
+        @php $roster = $rosters[$trip->id]; @endphp
+        <section class="space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <h2 class="text-lg font-semibold">{{ $trip->route->name }} (<span class="capitalize">{{ $trip->shift }}</span>) · {{ $trip->trip_date->format('j M') }}</h2>
+                <a href="{{ route('handover.index', ['trip' => $trip->id]) }}" class="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium hover:bg-gray-100">
+                    Handover &amp; exceptions
+                </a>
+            </div>
+
+            @foreach ($trip->tripStops as $tripStop)
+                <div class="rounded-xl bg-white p-5 shadow">
+                    <h3 class="font-semibold">{{ $tripStop->stop_order }}. {{ $tripStop->stop->name }}</h3>
+                    <ul class="mt-2 divide-y divide-gray-100 text-sm">
+                        @forelse ($roster['byStop']->get($tripStop->stop_id, collect()) as $student)
+                            @php
+                                $event = $roster['events']->get($student->id);
+                                $mark = $event?->boarding_status;
+                                $marked = isset(BoardingEvent::BOARDING_MARKS[$mark]);
+                                $active = $student->status === Student::STATUS_ACTIVE;
+                                $open = ! $event || ($event->handover_status === BoardingEvent::HANDOVER_PENDING && $event->dropped_off_at === null);
+                            @endphp
+                            <li class="flex flex-wrap items-center justify-between gap-3 py-3">
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <span class="font-medium">{{ $student->name }}</span>
+                                    @include('partials.badge', ['tone' => $markTone[$mark] ?? 'amber', 'label' => BoardingEvent::BOARDING_MARKS[$mark] ?? 'Not marked'])
+                                    @if ($roster['planned']->has($student->id))
+                                        @include('partials.badge', ['tone' => 'blue', 'label' => 'Planned absence'])
+                                    @endif
+                                    @if ($student->isSuspended())
+                                        @include('partials.badge', ['tone' => 'red', 'label' => 'Suspended · Do not board'])
+                                    @endif
+                                    @unless ($open)
+                                        @include('partials.badge', ['tone' => 'gray', 'label' => $event->dropped_off_at ? 'Handed over' : 'No one at stop'])
+                                    @endunless
+                                </div>
+
+                                @if ($canMark && $open && ($active || $event))
+                                    <form method="POST" action="{{ route('boarding.mark', [$tripStop, $student]) }}" class="flex flex-wrap gap-2" role="group" aria-label="Mark {{ $student->name }}">
+                                        @csrf
+                                        @foreach (BoardingEvent::BOARDING_MARKS as $value => $label)
+                                            @continue($value === BoardingEvent::BOARDING_BOARDED && ! $active)
+                                            <button type="submit" name="status" value="{{ $value }}"
+                                                    @disabled($value === $mark)
+                                                    @if ($marked || $value !== BoardingEvent::BOARDING_BOARDED)
+                                                        onclick="return confirm({{ Js::from(($marked ? 'Change' : 'Mark')." {$student->name} to {$label}? The guardian will be notified.") }})"
+                                                    @endif
+                                                    class="min-h-11 rounded-lg border border-gray-300 px-4 py-2 text-sm font-semibold hover:bg-gray-100 disabled:bg-gray-900 disabled:text-white">
+                                                {{ $label }}
+                                            </button>
+                                        @endforeach
+                                    </form>
+                                @endif
+                            </li>
+                        @empty
+                            <li class="py-2 text-gray-500">No children at this stop.</li>
+                        @endforelse
+                    </ul>
+                </div>
+            @endforeach
+
+            @if ($roster['elsewhere']->isNotEmpty())
+                <p class="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+                    On this route but not at a stop on this trip: {{ $roster['elsewhere']->pluck('name')->implode(', ') }}. Tell dispatch.
+                </p>
+            @endif
+        </section>
+    @empty
+        <div class="rounded-xl border border-dashed border-gray-300 bg-white p-6 text-center text-sm text-gray-600">
+            No trip is running now. Children can be marked once a trip has started.
+        </div>
+    @endforelse
 </div>
 @endsection
