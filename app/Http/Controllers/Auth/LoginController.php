@@ -29,7 +29,12 @@ class LoginController extends Controller
             'login.required' => 'Enter your email address or phone number.',
         ]);
 
-        $throttleKey = Str::lower($credentials['login']).'|'.$request->ip();
+        // Staff and guardians may sign in with either their email or their phone number.
+        $field = filter_var($credentials['login'], FILTER_VALIDATE_EMAIL) ? 'email' : 'phone';
+        $identifier = $field === 'phone' ? (string) $this->normalizePhone($credentials['login']) : $credentials['login']; // never null: that would match accounts with no phone
+
+        // Keyed on what is looked up, so re-spelling a phone number does not buy more tries.
+        $throttleKey = Str::lower((string) $identifier).'|'.$request->ip();
 
         if (RateLimiter::tooManyAttempts($throttleKey, self::MAX_ATTEMPTS)) {
             $seconds = RateLimiter::availableIn($throttleKey);
@@ -38,12 +43,6 @@ class LoginController extends Controller
                 'login' => "Too many sign-in attempts. Try again in {$seconds} seconds.",
             ]);
         }
-
-        // Staff and guardians may sign in with either their email or their phone number.
-        $field = filter_var($credentials['login'], FILTER_VALIDATE_EMAIL) ? 'email' : 'phone';
-        $identifier = $field === 'phone'
-            ? preg_replace('/[\s\-()]/', '', $credentials['login'])
-            : $credentials['login'];
 
         if (! Auth::attempt([$field => $identifier, 'password' => $credentials['password']], $request->boolean('remember'))) {
             RateLimiter::hit($throttleKey);

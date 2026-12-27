@@ -140,7 +140,7 @@
                             </div>
                         </form>
 
-                        @if ($isAttendant)
+                        @if ($isAttendant || ! $event->trip->hasAttendant())
                             <form method="POST" action="{{ route('handover.unattended', $event) }}" class="flex flex-wrap items-end gap-2 border-t border-gray-100 pt-3 lg:border-l lg:border-t-0 lg:pl-4 lg:pt-0">
                                 @csrf
                                 <div class="min-w-0 flex-1">
@@ -226,8 +226,8 @@
                                     @endif
                                 </td>
                                 <td class="px-4 py-3 text-gray-700">
-                                    {{ $resolved->authorizedPickup ? "{$resolved->authorizedPickup->name} ({$resolved->authorizedPickup->relation})" : '' }}
-                                    @if ($resolved->authorizedPickup && $resolved->handover_note) · @endif
+                                    {{ $resolved->pickup_name ? "{$resolved->pickup_name} ({$resolved->pickup_relation})" : '' }}
+                                    @if ($resolved->pickup_name && $resolved->handover_note) · @endif
                                     {{ $resolved->handover_note }}
                                 </td>
                                 <td class="px-4 py-3 text-gray-600">{{ $resolved->handoverRecordedBy?->name ?? '—' }}</td>

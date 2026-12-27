@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -97,7 +98,8 @@ class Trip extends Model
             User::ROLE_DRIVER => $query->where('driver_id', $user->id),
             User::ROLE_ATTENDANT => $query->where('attendant_id', $user->id),
             User::ROLE_GUARDIAN => $query->whereIn('route_id',
-                $user->guardian?->students()->whereNotNull('students.route_id')->pluck('students.route_id') ?? []),
+                $user->guardian?->students()->whereNotNull('students.route_id')
+                    ->where('students.status', '!=', Student::STATUS_INACTIVE)->pluck('students.route_id') ?? []),
             default => null,
         };
     }
@@ -130,14 +132,15 @@ class Trip extends Model
             || $user->id === $this->attendant_id;
     }
 
-    public function canStart(): bool
+    /** Scheduled, and (when required) with a checklist that passed on the day of the start. */
+    public function canStart(?CarbonInterface $at = null): bool
     {
         if ($this->status !== self::STATUS_SCHEDULED) {
             return false;
         }
 
         if (config('transport.require_checklist')) {
-            return (bool) $this->checklist?->passed;
+            return $this->checklist?->passed && $this->checklist->updated_at->isSameDay($at ?? now());
         }
 
         return true;

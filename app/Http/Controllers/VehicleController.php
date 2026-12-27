@@ -2,9 +2,11 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Route;
 use App\Models\Vehicle;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
@@ -126,12 +128,34 @@ class VehicleController extends Controller
             'status' => ['required', Rule::in([Vehicle::STATUS_ACTIVE, Vehicle::STATUS_MAINTENANCE, Vehicle::STATUS_RETIRED])],
         ]);
 
-        $vehicle->update([
-            'registration_number' => strtoupper(trim($validated['registration_number'])),
-            'capacity' => $validated['capacity'],
-            'fitness_expiry_date' => $validated['fitness_expiry_date'],
-            'status' => $validated['status'],
-        ]);
+        $error = DB::transaction(function () use ($vehicle, $validated) {
+            $current = Vehicle::query()->lockForUpdate()->findOrFail($vehicle->id);
+
+            // Only shrinking can strand a rider.
+            if ($validated['capacity'] < $current->capacity) {
+                $routeIds = $current->staffAssignments()->active()->lockForUpdate()->pluck('route_id')->unique();
+                Route::query()->whereKey($routeIds)->orderBy('id')->lockForUpdate()->get();
+
+                foreach ($routeIds as $routeId) {
+                    if ($error = Route::seatError($routeId, capacity: (int) $validated['capacity'])) {
+                        return $error;
+                    }
+                }
+            }
+
+            $vehicle->update([
+                'registration_number' => strtoupper(trim($validated['registration_number'])),
+                'capacity' => $validated['capacity'],
+                'fitness_expiry_date' => $validated['fitness_expiry_date'],
+                'status' => $validated['status'],
+            ]);
+
+            return null;
+        });
+
+        if ($error !== null) {
+            return back()->withErrors(['capacity' => $error])->withInput();
+        }
 
         $message = "Vehicle '{$vehicle->registration_number}' updated successfully.";
         if ($vehicle->isExpired()) {

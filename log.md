@@ -618,6 +618,37 @@ Not verified / limitations
 - Browser (Brave): new workflows 12/12; F5 31/31, cross-feature 14/14, F1-F4 chain 11/11, F4 seats 3/3; F6 24/25 — the one miss is the script's hard-coded past date (the seeded unfit bus is dated relative to today, so it is still fit on that date).
 - Deploy while no trip is in progress (running trips take their roster late).
 
+## 2026-12-28 — Review hardening R1, R3, R4, R5, R13, R14 (branch fix/project-wide-fable-review, base 1fe0a3d)
+
+**Changes** (all findings confirmed in code and by a failing test first)
+- R1 `EnsureAccountActive` on the authenticated route group: a deactivated user/provider is logged out (JSON: 401). `User::$attributes` mirrors the `is_active` column default.
+- R3 `DatabaseSeeder`: `DEMO_PASSWORD` (via `config/transport.php`), default `password` outside production, refused in production without it, set only on create.
+- R4 `LoginController`: throttle key uses the normalised identifier.
+- R5 `PaymentGatewayUnavailable` + `OnlinePaymentService::available()`: form hidden with a message, POST redirects with an error, dues banner says "View invoice".
+- R13 `Trip::scopeVisibleTo` ignores a guardian's inactive students (suspended still see trips); `driver/live` escapes stop names before Leaflet.
+- R14 stop used by past trips cannot be deleted; `trips.checklist` limited to index/store; AM/PM inputs have `aria-label`; `failure_reason` cut to fit VARCHAR(255), keeping the refund reference.
+
+**Verification**: `tests/Feature/HardeningTest.php` (10, red then green); full SQLite suite 343 tests, 2006 assertions, 1 skipped, 0 failures. Not run: MySQL, browser, independent §27 review (not allowed to this agent).
+---
+
+## 2026-12-28 · Domain hardening R6-R10 · branch `work/hard-domain` (local only, base `1fe0a3d`)
+
+**Changes**
+- R7 `TripService::startTrip`: trip must be dated the day of the start, vehicle active with valid fitness, and the passed checklist from that day (`Trip::canStart`). The checklist save always stamps `updated_at`, so identical answers resubmitted today count.
+- R8 `Route::seatError`: one check (locks the route; riders + approved unapplied route changes vs the smallest bus) used by enrolment, move/reactivation in `StudentController::update`, `RouteChangeService::approve`, crew assignment save and vehicle capacity reduction. Lock order: vehicle, route, student.
+- R9 dispatch may mark "no one at stop" when `Trip::hasAttendant()` is false; button shown then.
+- R10 dispatcher dashboard: Routes, Vehicles, Staff, Students links.
+- R6 migration `2026_12_30_000001`: `boarding_events.pickup_name` / `pickup_relation`, copied at handover, backfilled for existing rows; history reads these.
+
+**Decisions**: a replacement bus no smaller than the one it replaces is allowed on an already overfull route; raising capacity is never blocked; inactive students can be saved on a full route (they hold no seat); `applyDue` still counts real riders only.
+
+**Verification**: new `DomainHardeningTest` 10 tests (all failed first); full SQLite suite 343 tests, 2005 assertions, 1 skipped. No existing test changed. Not run: MySQL (locks untested), browser, independent §27 review.
+
+**Deploy**: run the migration.
+
+## 2026-12-28 — Second project review (Sonnet xhigh): CHANGES REQUIRED; blank-phone login fixed
+- A login of only punctuation normalised to null and could match an account without a phone (introduced by the throttle change, never published). Fixed with a test. Added DEMO_PASSWORD to .env.example.
+- Deferred: assignment changes do not update already generated trips; rare deadlock between two concurrent fleet edits; Start button shown when start is refused.
 ## 2026-12-28 — README rewrite (documentation only), branch `docs/update-project-readme`, base `8f0fba0`
 - **Changed:** `README.md` (replaced the Sprint 1 README) and this entry. No code, config or dependency changes.
 - **Content:** describes `main` as expected after the pending merge of F11, F12, F13, F19 and F20 (read from `feature/f12-f13-f19-f20-completion` @ `dbcd23c`); F14 is described as not implemented. Merge this only after, or together with, that PR.

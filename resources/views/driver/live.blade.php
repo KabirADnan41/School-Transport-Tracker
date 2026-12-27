@@ -149,7 +149,7 @@ document.addEventListener('DOMContentLoaded', function () {
     // Stop coordinates in trip order, and the index of the last stop reached.
     const ROAD_LEGS = @json($roadLegs); // road path per leg between stops, or null
     const STOPS = @json($trip->tripStops->map(fn ($s) => [$s->stop->latitude, $s->stop->longitude])->values());
-    const STOP_NAMES = @json($trip->tripStops->map(fn ($s) => $s->stop_order.'. '.$s->stop->name)->values());
+    const STOP_NAMES = @json($trip->tripStops->map(fn ($s) => e($s->stop_order.'. '.$s->stop->name))->values()); // Leaflet tooltips render HTML
     const REACHED = {{ $reached }};
     const LAST_REACHED = {{ max(0, $reached - 1) }};
     const TICKS_PER_SEGMENT = 6; // about one minute between stops at 10 s per fix

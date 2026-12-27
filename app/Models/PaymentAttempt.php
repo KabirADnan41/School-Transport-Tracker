@@ -2,8 +2,10 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Str;
 
 class PaymentAttempt extends Model
 {
@@ -23,6 +25,12 @@ class PaymentAttempt extends Model
             'completed_at' => 'datetime',
             'wallet_number' => 'encrypted',
         ];
+    }
+
+    /** Gateway and validation messages can be longer than the VARCHAR(255) column. */
+    protected function failureReason(): Attribute
+    {
+        return Attribute::set(fn (?string $value) => $value === null ? null : Str::limit($value, 252));
     }
 
     public function invoice(): BelongsTo

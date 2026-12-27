@@ -6,16 +6,22 @@ use App\Models\Provider;
 use App\Models\User;
 use Illuminate\Database\Console\Seeds\WithoutModelEvents;
 use Illuminate\Database\Seeder;
+use RuntimeException;
 
 class DatabaseSeeder extends Seeder
 {
     use WithoutModelEvents;
 
     /**
-     * Seed a demo provider with one account per role. All demo passwords are "password".
+     * Seed a demo provider with one account per role. New accounts get DEMO_PASSWORD
+     * ("password" outside production); existing ones keep theirs.
      */
     public function run(): void
     {
+        $password = config('transport.demo_password') ?: (app()->isProduction()
+            ? throw new RuntimeException('Set DEMO_PASSWORD before seeding demo accounts in production.')
+            : 'password');
+
         $provider = Provider::updateOrCreate(
             ['name' => 'Sunrise School Transport'],
             ['type' => 'school', 'contact_phone' => '01700000000', 'is_active' => true],
@@ -35,17 +41,19 @@ class DatabaseSeeder extends Seeder
         ];
 
         foreach ($accounts as [$name, $email, $phone, $role]) {
-            User::updateOrCreate(
-                ['email' => $email],
-                [
-                    'provider_id' => $provider->id,
-                    'name' => $name,
-                    'phone' => $phone,
-                    'password' => 'password',
-                    'role' => $role,
-                    'is_active' => true,
-                ],
-            );
+            $user = User::firstOrNew(['email' => $email])->fill([
+                'provider_id' => $provider->id,
+                'name' => $name,
+                'phone' => $phone,
+                'role' => $role,
+                'is_active' => true,
+            ]);
+
+            if (! $user->exists) {
+                $user->password = $password;
+            }
+
+            $user->save();
         }
 
         $this->call(TransportDemoSeeder::class);

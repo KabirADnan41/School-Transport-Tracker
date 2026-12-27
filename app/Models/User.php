@@ -36,6 +36,9 @@ class User extends Authenticatable
         'is_active',
     ];
 
+    // Mirrors the column default, so a freshly created user is not read as inactive.
+    protected $attributes = ['is_active' => true];
+
     protected $hidden = [
         'password',
         'remember_token',

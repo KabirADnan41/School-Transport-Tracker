@@ -17,8 +17,8 @@ use Illuminate\View\View;
 /**
  * SRS F15: Unattended drop exception.
  *
- * Attendants mark "no one at stop" when no authorized person is present; the child
- * remains on the van, dispatchers and guardians are alerted, and the case stays open
+ * Attendants (or dispatch, on a trip with no working attendant) mark "no one at stop" when
+ * no authorized person is present; the child remains on the van, dispatchers and guardians are alerted, and the case stays open
  * until final handover is recorded by the attendant or dispatcher.
  */
 class HandoverController extends Controller
@@ -65,7 +65,7 @@ class HandoverController extends Controller
             ->forProvider($providerId)
             ->where('handover_status', BoardingEvent::HANDOVER_VERIFIED)
             ->tap($scopeToActor)
-            ->with(['trip.route', 'student', 'stop', 'authorizedPickup', 'handoverRecordedBy', 'unattendedMarkedBy'])
+            ->with(['trip.route', 'student', 'stop', 'handoverRecordedBy', 'unattendedMarkedBy'])
             ->latest('dropped_off_at')
             ->limit(20)
             ->get();
@@ -136,8 +136,10 @@ class HandoverController extends Controller
         $user = $request->user();
 
         abort_unless((int) $boardingEvent->trip->provider_id === $this->providerId($request), 404);
+        // Same rule as attendance: dispatch steps in only on a trip with no working attendant.
         abort_unless(
-            $user->hasRole(User::ROLE_ATTENDANT) && (int) $boardingEvent->trip->attendant_id === (int) $user->id,
+            ($user->hasRole(User::ROLE_ATTENDANT) && (int) $boardingEvent->trip->attendant_id === (int) $user->id)
+                || ($user->hasRole(User::ROLE_DISPATCHER) && ! $boardingEvent->trip->hasAttendant()),
             403,
         );
 

@@ -2,6 +2,7 @@
 
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\Auth\LoginController;
+use App\Http\Middleware\EnsureAccountActive;
 use App\Http\Controllers\{
     DashboardController,
     RouteController,
@@ -42,7 +43,7 @@ Route::redirect('/', '/dashboard');
 
 // Everything below requires a signed-in user. Restrict a group to specific roles
 // with ->middleware('role:admin,dispatcher').
-Route::middleware('auth')->group(function () {
+Route::middleware(['auth', EnsureAccountActive::class])->group(function () {
     Route::get('dashboard', DashboardController::class)->name('dashboard');
 
     // F1 & F2: Route, Stop & Fleet Management (Admin, Dispatcher)
@@ -87,7 +88,7 @@ Route::middleware('auth')->group(function () {
     Route::resource('trips', TripController::class)->only(['index', 'show']);
     Route::post('trips/{trip}/start', [TripController::class, 'start'])->name('trips.start');
     Route::post('trips/{trip}/complete', [TripController::class, 'complete'])->name('trips.complete');
-    Route::resource('trips.checklist', TripChecklistController::class);
+    Route::resource('trips.checklist', TripChecklistController::class)->only(['index', 'store']);
     // F8 live location: drivers send a fix every 10 s, maps poll the live feed every 10 s.
     Route::get('track', [LocationController::class, 'track'])->name('track.index');
     Route::get('trips/{trip}/drive', [LocationController::class, 'drive'])->name('trips.drive');

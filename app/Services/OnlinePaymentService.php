@@ -9,6 +9,7 @@ use App\Services\Gateways\GatewayResult;
 use App\Services\Gateways\PaymentGateway;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Throwable;
 
@@ -25,6 +26,12 @@ class OnlinePaymentService
         private BillingService $billing,
         private NotificationService $notifier,
     ) {}
+
+    /** Whether guardians can pay online here: the only gateway is the sandbox, refused in production. */
+    public static function available(): bool
+    {
+        return config('transport.billing.gateway.driver') === 'sandbox' && ! app()->isProduction();
+    }
 
     /**
      * Start a wallet payment: the wallet sends a code to the number.
@@ -176,11 +183,13 @@ class OnlinePaymentService
         }
 
         if ($refund?->approved) {
+            $returned = " Your money was returned (refund {$refund->reference}).";
+
             $attempt->update([
                 'status' => PaymentAttempt::FAILED,
                 'gateway_reference' => $charge->reference,
                 'refund_reference' => $refund->reference,
-                'failure_reason' => "{$reason} Your money was returned (refund {$refund->reference}).",
+                'failure_reason' => Str::limit($reason, 249 - strlen($returned)).$returned,
                 'completed_at' => now(),
                 'wallet_number' => null,
             ]);
@@ -188,10 +197,12 @@ class OnlinePaymentService
             return $attempt;
         }
 
+        $due = " The money could not be returned automatically. The school office has been told and will refund it (reference {$charge->reference}).";
+
         $attempt->update([
             'status' => PaymentAttempt::REFUND_DUE,
             'gateway_reference' => $charge->reference,
-            'failure_reason' => "{$reason} The money could not be returned automatically. The school office has been told and will refund it (reference {$charge->reference}).",
+            'failure_reason' => Str::limit($reason, 249 - strlen($due)).$due,
             'completed_at' => now(),
             'wallet_number' => null,
         ]);
