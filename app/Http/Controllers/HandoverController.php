@@ -168,7 +168,7 @@ class HandoverController extends Controller
 
         return back()->with(
             'status',
-            "{$boardingEvent->student->name} marked as no one at stop. Child stays on the van; dispatcher and guardian have been alerted.",
+            "{$boardingEvent->student->name} marked as no one at stop. Child stays on the van; this is on record for dispatch and the guardian.",
         );
     }
 

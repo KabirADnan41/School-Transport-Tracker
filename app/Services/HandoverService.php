@@ -284,7 +284,7 @@ class HandoverService
             );
 
             return $locked;
-        });
+        }, 3); // retried: clearing a PIN lock at the same moment can deadlock; only database writes inside
 
         if (is_string($result)) {
             throw ValidationException::withMessages(['pin' => $result]);
