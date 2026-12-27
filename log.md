@@ -450,3 +450,8 @@ No migration: `absence_requests` already exists. No dependency changes.
 - Ordinary boarding sends no notification yet: `HandoverService::markBoardedOnVan` calls no notifier. That producer belongs to F11; it will appear in this list once it uses `NotificationService`.
 - Submitting the publish form twice creates two notices.
 - Independent review (§27) still pending: this agent may not spawn sub-agents.
+
+**Addendum (same day): remaining classes run one at a time**
+- Green: `HolidayTest` 20, `GuardianPickupTest` 52, `IncidentReportingTest` 5, `FleetManagementTest` 7, `RouteManagementTest` 7, `PreTripChecklistTest` 9, `TripSchedulingTest` 16, `TripGenerationTest` 31, `BillingFixesTest` 9, `OnlinePaymentTest` 12, `OnlinePaymentFixesTest` 9, `RoadRouteTest` 3, `PickupIdentityMigrationTest` 7 (1 skipped).
+- All 19 classes: 248 tests; the only failure is the `UnattendedDropTest` one already present on base.
+- Existing producers write to the same table (asserted by `TripSchedulingTest`: `delay_alert`, `bus_delay`; `MonthlyBillingTest`: `invoice`, reminders, suspension). The list shows every type.
