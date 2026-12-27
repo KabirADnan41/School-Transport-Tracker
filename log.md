@@ -570,3 +570,21 @@ Not verified / limitations
 - A boarded child whose stop is not on the trip is listed by name only, so dispatch has no correction button for them.
 - Corrections are only possible while the trip is in progress and handover is pending.
 - At merge with F12, `AbsenceRequest::effectiveOn()` should replace the inline absence query.
+
+---
+
+## 2026-12-28 · F11 integration + roster snapshot (child safety) · branch `feature/f12-f13-f19-f20-completion` (local only)
+
+**Merge** `cae7f30`: F11 into the combined branch. `markBoardedOnVan` wraps `markAttendance` (3 attempts) under `lockTrip`; marks refresh the head-count alert; `Route::resource('boarding')` removed; planned-absence hint uses `effectiveOn()`.
+
+**Changes**
+- Migration `2026_12_29_000001`: `trips.roster_taken_at` (null = no roster, set with 0 rows = genuinely empty).
+- `ReconciliationService::takeRoster()`: one `pending` row per active route child whose stop is on the trip. Called under the trip lock by `startTrip` (now transactional), the first mark, and `completeTrip`.
+- A trip cannot close while a row is unmarked and has no effective absence; names go into the head-count alert and the arrival page.
+- Handover "not yet marked" list and the student delete guard (now a locking read) treat pending rows as not handled.
+
+**Changed expectations** (`ReconciliationTest`): an unmarked child used to let the trip close; now only an effective absence excuses one. The unattended-case test now marks its second child absent. No assertion removed.
+
+**Verification**: full SQLite suite 325 tests, 1896 assertions, 1 skipped, then `ReconciliationTest` 22/22 after adding the arrival section; migrate, rollback and re-migrate of the new migration on SQLite. Not run: MySQL (locks untested), browser, independent review.
+
+**Limitations**: a route child with no stop, or a stop not on the trip, is not on the roster. A running trip with no roster snapshots the route as it is at the first mark or close.

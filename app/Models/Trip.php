@@ -28,6 +28,7 @@ class Trip extends Model
         return [
             'trip_date' => 'date',
             'started_at' => 'datetime',
+            'roster_taken_at' => 'datetime',
             'ended_at' => 'datetime',
         ];
     }

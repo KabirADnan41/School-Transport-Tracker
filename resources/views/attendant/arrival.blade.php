@@ -66,6 +66,14 @@
         @endforelse
     </section>
 
+    @if ($undecided->isNotEmpty())
+        <section class="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-900">
+            <p class="font-semibold">Not marked boarded, absent or no-show</p>
+            <p class="mt-1">{{ $undecided->pluck('student.name')->implode(', ') }}. The trip cannot be closed until every child is marked.</p>
+            <a href="{{ route('boarding.index', ['trip' => $trip->id]) }}" class="mt-2 inline-block font-medium underline">Mark attendance</a>
+        </section>
+    @endif
+
     @if ($neverBoarded->isNotEmpty())
         <section class="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-900">
             <p class="font-semibold">Dropped off but never boarded</p>

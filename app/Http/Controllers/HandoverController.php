@@ -77,16 +77,18 @@ class HandoverController extends Controller
             ->with(['route', 'boardingEvents'])
             ->get();
 
-        // Students on active trips who do not yet have a boarding record (for attendants before F13 boarding flow).
+        // Children on active trips not yet marked: a pending roster row, or no row at all.
         $unboardedByTrip = collect();
         if ($isAttendant) {
             foreach ($activeTrips as $trip) {
-                $existingStudentIds = $trip->boardingEvents->pluck('student_id')->all();
+                [$pending, $marked] = $trip->boardingEvents
+                    ->partition(fn (BoardingEvent $e) => $e->boarding_status === BoardingEvent::BOARDING_PENDING);
                 $students = Student::query()
                     ->where('provider_id', $providerId)
-                    ->where('route_id', $trip->route_id)
+                    // A rostered child stays listed even if moved to another route since.
+                    ->where(fn ($q) => $q->where('route_id', $trip->route_id)->orWhereIn('id', $pending->pluck('student_id')))
                     ->where('status', Student::STATUS_ACTIVE)
-                    ->whereNotIn('id', $existingStudentIds)
+                    ->whereNotIn('id', $marked->pluck('student_id'))
                     ->with('stop')
                     ->orderBy('name')
                     ->get();

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\AbsenceRequest;
 use App\Models\Alert;
 use App\Models\BoardingEvent;
 use App\Models\Guardian;
@@ -14,6 +15,7 @@ use App\Models\Trip;
 use App\Models\User;
 use App\Models\Vehicle;
 use App\Services\HandoverService;
+use App\Services\TripService;
 use DomainException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -209,6 +211,7 @@ class ReconciliationTest extends TestCase
     public function test_open_unattended_case_blocks_closing_until_handover(): void
     {
         $event = $this->board($this->arif);
+        $this->event($this->bina, ['boarding_status' => BoardingEvent::BOARDING_ABSENT]); // every expected child needs a mark
         $this->actingAs($this->attendant)->post(route('handover.unattended', $event))->assertSessionHas('status');
 
         $this->endTrip()->assertSessionHasErrors('trip');
@@ -219,11 +222,13 @@ class ReconciliationTest extends TestCase
         $this->assertSame(Trip::STATUS_COMPLETED, $this->trip->fresh()->status);
     }
 
-    public function test_absent_and_pending_children_do_not_block_and_no_alert_is_raised(): void
+    public function test_absent_and_excused_pending_children_do_not_block_and_no_alert_is_raised(): void
     {
         $arif = $this->board($this->arif);
         $this->event($this->bina, ['boarding_status' => BoardingEvent::BOARDING_ABSENT]);
-        $this->event($this->makeStudent('Chitra Das'), []);
+        $chitra = $this->makeStudent('Chitra Das');
+        $this->event($chitra, []);
+        $this->plannedAbsence($chitra);
 
         $this->handOver($arif); // a handover alone never creates a mismatch alert
         $this->assertSame(0, $this->mismatchAlerts()->count());
@@ -231,6 +236,131 @@ class ReconciliationTest extends TestCase
         $this->endTrip()->assertSessionHas('status');
         $this->assertSame(Trip::STATUS_COMPLETED, $this->trip->fresh()->status);
         $this->assertSame(0, $this->mismatchAlerts()->count());
+    }
+
+    public function test_starting_snapshots_expected_riders_and_an_unmarked_child_blocks_closing(): void
+    {
+        $this->makeStudent('Sara Suspended')->update(['status' => Student::STATUS_SUSPENDED]);
+        $this->makeStudent('Ivan Inactive')->update(['status' => Student::STATUS_INACTIVE]);
+        $offTrip = Stop::create(['provider_id' => $this->provider->id, 'name' => 'Off', 'latitude' => 23.7, 'longitude' => 90.3]);
+        $this->makeStudent('Omar Offstop')->update(['stop_id' => $offTrip->id]);
+
+        $this->startFresh();
+
+        $this->assertNotNull($this->trip->fresh()->roster_taken_at);
+        $this->assertEqualsCanonicalizing([$this->arif->id, $this->bina->id], $this->trip->boardingEvents()->pluck('student_id')->all());
+        $this->assertSame(2, $this->trip->boardingEvents()->where('boarding_status', BoardingEvent::BOARDING_PENDING)->count());
+
+        $this->mark($this->arif, 'absent');
+        $this->actingAs($this->attendant)->get(route('trips.arrival', $this->trip))
+            ->assertSee('Not marked boarded, absent or no-show')->assertSee('Bina Karim')->assertDontSee('Arif Ahmed');
+        $this->endTrip()->assertSessionHasErrors('trip');
+
+        $message = $this->mismatchAlerts()->sole()->message;
+        $this->assertStringContainsString('Bina Karim', $message);
+        $this->assertStringNotContainsString('Arif Ahmed', $message);
+        $this->assertSame(Trip::STATUS_IN_PROGRESS, $this->trip->fresh()->status);
+
+        $this->mark($this->bina, 'no_show');
+        $this->assertSame(Alert::STATUS_RESOLVED, $this->mismatchAlerts()->sole()->status);
+    }
+
+    public function test_every_child_absent_no_show_or_dropped_off_closes_the_trip(): void
+    {
+        $chitra = $this->makeStudent('Chitra Das');
+        $this->startFresh();
+
+        $this->mark($this->arif, 'boarded');
+        $this->mark($this->bina, 'absent');
+        $this->mark($chitra, 'no_show');
+        $this->endTrip()->assertSessionHasErrors('trip');
+        $this->handOver(BoardingEvent::where('student_id', $this->arif->id)->sole());
+
+        $this->endTrip()->assertSessionHas('status', 'Trip completed.');
+    }
+
+    public function test_an_empty_roster_is_taken_and_the_trip_closes(): void
+    {
+        Student::query()->update(['route_id' => null]);
+        $this->startFresh();
+
+        $this->assertNotNull($this->trip->fresh()->roster_taken_at);
+        $this->assertSame(0, BoardingEvent::count());
+        $this->endTrip()->assertSessionHas('status', 'Trip completed.');
+    }
+
+    public function test_a_running_trip_without_a_roster_cannot_close_silently(): void
+    {
+        $this->assertNull($this->trip->roster_taken_at);
+
+        $this->endTrip()->assertSessionHasErrors('trip');
+
+        // The roster is kept although the close was refused.
+        $this->assertNotNull($this->trip->fresh()->roster_taken_at);
+        $this->assertSame(2, $this->trip->boardingEvents()->count());
+        $message = $this->mismatchAlerts()->sole()->message;
+        $this->assertStringContainsString('Arif Ahmed', $message);
+        $this->assertStringContainsString('Bina Karim', $message);
+    }
+
+    public function test_the_first_mark_on_a_trip_without_a_roster_takes_it(): void
+    {
+        $this->mark($this->arif, 'absent');
+
+        $this->assertNotNull($this->trip->fresh()->roster_taken_at);
+        $this->assertSame(2, $this->trip->boardingEvents()->count());
+    }
+
+    public function test_later_enrolment_or_route_change_does_not_alter_a_taken_roster(): void
+    {
+        $this->startFresh();
+        $late = $this->makeStudent('Lima Late');
+        $this->bina->update(['route_id' => null, 'stop_id' => null]);
+
+        $this->mark($this->arif, 'absent');
+        $this->endTrip()->assertSessionHasErrors('trip');
+
+        $message = $this->mismatchAlerts()->sole()->message;
+        $this->assertStringContainsString('Bina Karim', $message);
+        $this->assertStringNotContainsString('Lima Late', $message);
+        $this->assertSame(2, $this->trip->boardingEvents()->count());
+
+        // A child genuinely added to the van can still be marked, and is then counted.
+        $this->mark($late, 'boarded');
+        $this->mark($this->bina->fresh(), 'no_show');
+        $this->endTrip()->assertSessionHasErrors('trip');
+        $this->assertStringContainsString('Lima Late', $this->mismatchAlerts()->sole()->message);
+    }
+
+    public function test_repeating_a_mark_changes_and_sends_nothing(): void
+    {
+        $this->startFresh();
+        $this->mark($this->arif, 'absent');
+        $this->mark($this->arif, 'absent');
+
+        $this->assertSame(1, $this->trip->boardingEvents()->where('student_id', $this->arif->id)->count());
+        $this->assertSame(1, Notification::where('user_id', $this->arifGuardian->user_id)->where('type', 'boarding_absent')->count());
+    }
+
+    public function test_unmarked_roster_children_stay_on_the_handover_page_and_can_be_marked_on_van(): void
+    {
+        $this->startFresh();
+
+        $this->actingAs($this->attendant)->get(route('handover.index'))->assertOk()
+            ->assertSee(route('handover.board', [$this->trip, $this->arif]));
+
+        $this->actingAs($this->attendant)->post(route('handover.board', [$this->trip, $this->arif]))->assertSessionHas('status');
+        $this->assertSame(BoardingEvent::BOARDING_BOARDED, $this->trip->boardingEvents()->where('student_id', $this->arif->id)->value('boarding_status'));
+    }
+
+    public function test_an_unmarked_child_on_a_running_trip_cannot_be_deleted(): void
+    {
+        $this->startFresh();
+
+        $this->actingAs($this->dispatcher)->from(route('students.index'))->delete(route('students.destroy', $this->arif))
+            ->assertSessionHasErrors('student');
+
+        $this->assertDatabaseHas('students', ['id' => $this->arif->id]);
     }
 
     public function test_boarding_rechecks_trip_status_under_lock(): void
@@ -303,6 +433,30 @@ class ReconciliationTest extends TestCase
         foreach ([User::ROLE_DISPATCHER, User::ROLE_ATTENDANT] as $role) {
             $this->actingAs($this->makeUser($role, "Foreign {$role}"))->get(route('trips.arrival', $this->trip))->assertNotFound();
         }
+    }
+
+    private function startFresh(): void
+    {
+        config(['transport.require_checklist' => false]);
+        $this->trip->update(['status' => Trip::STATUS_SCHEDULED, 'started_at' => null]);
+        app(TripService::class)->startTrip($this->trip);
+        $this->trip->tripStops()->update(['arrived_at' => now()]);
+    }
+
+    private function mark(Student $student, string $status): void
+    {
+        app(HandoverService::class)->markAttendance($this->trip, $student, $this->attendant, $status);
+    }
+
+    private function plannedAbsence(Student $student): void
+    {
+        AbsenceRequest::create([
+            'student_id' => $student->id,
+            'guardian_id' => $this->arifGuardian->id,
+            'start_date' => today(),
+            'end_date' => today(),
+            'status' => AbsenceRequest::STATUS_ACTIVE,
+        ]);
     }
 
     private function endTrip()

@@ -225,6 +225,8 @@ class HandoverService
                 throw new DomainException('Children can only be marked while the trip is in progress.');
             }
 
+            $this->reconciliation->takeRoster($locked);
+
             $event = BoardingEvent::query()
                 ->where('trip_id', $trip->id)
                 ->where('student_id', $student->id)
