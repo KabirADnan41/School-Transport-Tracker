@@ -149,8 +149,15 @@ Route::middleware('auth')->group(function () {
 
     // R8: Communication
     Route::resource('route-changes', RouteChangeRequestController::class);
-    Route::resource('notices', NoticeController::class);
-    Route::resource('notifications', NotificationController::class);
+    Route::middleware('role:admin,dispatcher')->group(function () {
+        Route::get('notices/create', [NoticeController::class, 'create'])->name('notices.create');
+        Route::post('notices', [NoticeController::class, 'store'])->name('notices.store');
+    });
+    Route::get('notices', [NoticeController::class, 'index'])->middleware('role:admin,dispatcher,guardian')->name('notices.index');
+    // Every signed-in user has their own list.
+    Route::get('notifications', [NotificationController::class, 'index'])->name('notifications.index');
+    Route::post('notifications/read-all', [NotificationController::class, 'readAll'])->name('notifications.read-all');
+    Route::post('notifications/{notification}/read', [NotificationController::class, 'read'])->name('notifications.read');
 });
 
 Route::get('/hello', function () {

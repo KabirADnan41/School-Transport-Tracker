@@ -25,6 +25,7 @@ class DashboardController extends Controller
             ['invoices.index', 'Invoices', 'Monthly transport fee billing'],
             ['dues.index', 'Dues', 'Overdue accounts and suspensions'],
             ['notices.index', 'Notices', 'Broadcast notices to guardians'],
+            ['notifications.index', 'Notifications', 'Your alerts and messages'],
         ],
         User::ROLE_DISPATCHER => [
             ['trips.index', 'Trips', "Today's trips and live status"],
@@ -35,6 +36,7 @@ class DashboardController extends Controller
             ['route-changes.index', 'Route Changes', 'Review guardian route-change requests'],
             ['absences.index', 'Absences', 'Planned student absences'],
             ['notices.index', 'Notices', 'Broadcast notices to guardians'],
+            ['notifications.index', 'Notifications', 'Your alerts and messages'],
         ],
         User::ROLE_DRIVER => [
             ['trips.index', 'My Trips', 'Pre-trip checklist, start trip and share location'],
@@ -55,6 +57,7 @@ class DashboardController extends Controller
             ['route-changes.index', 'Route Change', 'Request a new route or stop'],
             ['invoices.index', 'Fees', 'Invoices and payments'],
             ['notices.index', 'Notices', 'Announcements from your provider'],
+            ['notifications.index', 'Notifications', 'Alerts about your child and the bus'],
         ],
     ];
 

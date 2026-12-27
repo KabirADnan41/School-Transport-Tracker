@@ -117,6 +117,20 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Notices
+    |--------------------------------------------------------------------------
+    |
+    | Guardians of students with these statuses are sent a route's notices and
+    | can read them. Suspended (unpaid) families are kept informed.
+    |
+    */
+
+    'notices' => [
+        'student_statuses' => ['active', 'suspended'],
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Billing
     |--------------------------------------------------------------------------
     */

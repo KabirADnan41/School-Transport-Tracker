@@ -5,6 +5,7 @@ namespace App\Providers;
 use App\Services\Gateways\PaymentGateway;
 use App\Services\Gateways\SandboxGateway;
 use App\Models\Invoice;
+use App\Models\Notification;
 use App\Models\User;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
@@ -46,6 +47,11 @@ class AppServiceProvider extends ServiceProvider
                 ? Invoice::outstanding()->forGuardian($guardian)->with('student')->orderBy('due_date')->get()
                     ->filter(fn (Invoice $invoice) => (float) $invoice->balance() > 0)
                 : collect());
+        });
+
+        // Unread badge in the header; the partial is only included for signed-in users.
+        View::composer('partials.notification-badge', function ($view) {
+            $view->with('unreadCount', Notification::where('user_id', auth()->id())->where('is_read', false)->count());
         });
     }
 }
