@@ -508,3 +508,11 @@ Not verified / limitations
 - A "dropped off but never boarded" record has no correction screen, so that trip stays open. No current code path creates one.
 - A dispatcher can resolve the alert by hand; the trip stays blocked and the next End trip raises a new one.
 - Deleting a student (F4) still cascades their boarding records, which would remove them from the head count.
+
+## 2026-12-28 — Integration of F12, F13, F19, F20 on `feature/f12-f13-f19-f20-completion` (base main `8f0fba0`)
+- Cherry-picked the four feature branches; only conflicts were `log.md` (both sides kept) and `routes/web.php` (explicit F12/F19/F20 role-protected routes kept; placeholder resource lines dropped).
+- `c6d85e0`: `UnattendedDropTest` tenant test failed on main because one test shares a session and the attendant's flash (naming the child) rendered on the next user's page. Added `flushSession()` plus assertions that provider B's three case lists are empty. No application code changed.
+- Safety fix in team F4 code `StudentController::destroy`: refuse deletion while the child is boarded with no drop-off (the DB cascade would remove them from the F13 head count). Test added to `ReconciliationTest`.
+- F12 business rules approved by the owner (06:00 Asia/Dhaka cut-off, max 30 days, either linked guardian may cancel; configurable in `config/transport.php`).
+- Verified on private MySQL 8.0.46: migrate:fresh, rollback of the F19 migration and re-apply, full suite 296 tests / 1703 assertions green (before the delete guard; reconciliation class 13/13 after it).
+- Known limitation: without F11 on main an attendant can only record boarding ("Mark on van"); children with no boarding record are not counted by reconciliation.

@@ -124,6 +124,16 @@ class ReconciliationTest extends TestCase
         $this->assertSame(1, $this->mismatchAlerts()->count());
     }
 
+    public function test_a_child_still_on_the_van_cannot_be_deleted(): void
+    {
+        \App\Models\BoardingEvent::create(['trip_id' => $this->trip->id, 'student_id' => $this->arif->id, 'boarding_status' => 'boarded', 'handover_status' => 'pending', 'boarded_at' => now()]);
+
+        $this->actingAs($this->dispatcher)->from(route('students.index'))->delete(route('students.destroy', $this->arif))
+            ->assertSessionHasErrors('student');
+
+        $this->assertDatabaseHas('students', ['id' => $this->arif->id]);
+    }
+
     public function test_same_count_but_different_children_is_still_a_mismatch(): void
     {
         $this->board($this->arif); // boarded, never dropped off
