@@ -693,3 +693,6 @@ Not verified / limitations
 **Limitations**: the re-mark replaces the dispatcher as recorded marker (their note is kept unless a new one is typed; the original alert keeps its text). Notification de-duplication is by title and not guarded against two generation runs at the same instant.
 
 **Verification**: new tests failed first; full SQLite suite 376 tests, 2301 assertions, 1 skipped, 0 failures. Not run: MySQL, browser, independent review (sub-agents not allowed for this task).
+
+### Re-review of the crew fixes (Sonnet xhigh): PASS WITH SUGGESTIONS; three low items fixed (2026-12-28)
+- Staff who marked or released a child cannot be deleted; final handover retries on deadlock; message no longer claims a new alert was sent.

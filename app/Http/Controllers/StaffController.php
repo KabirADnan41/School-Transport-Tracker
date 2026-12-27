@@ -81,7 +81,9 @@ class StaffController extends Controller
 
         $busy = StaffAssignment::query()->where('driver_id', $staff->id)->orWhere('attendant_id', $staff->id)->exists()
             || Trip::query()->where('driver_id', $staff->id)->orWhere('attendant_id', $staff->id)->exists()
-            || PinLockClearance::query()->where('cleared_by', $staff->id)->exists();
+            || PinLockClearance::query()->where('cleared_by', $staff->id)->exists()
+            // Losing this name would let one person mark a child and release them alone.
+            || \App\Models\BoardingEvent::query()->where('unattended_marked_by', $staff->id)->orWhere('handover_recorded_by', $staff->id)->exists();
 
         if ($busy) {
             return back()->withErrors(['staff' => "{$staff->name} has crew assignments or trip history, so they cannot be deleted. Mark them inactive instead."]);
