@@ -610,3 +610,10 @@ Not verified / limitations
 **Verification**: full SQLite suite 333 tests, 1951 assertions, 1 skipped. Not run: MySQL (locks untested), browser, independent §27 review.
 
 **Limitations**: "No one at stop" stays attendant-only, so on a trip with no attendant dispatch can only record the final handover. A trip with no stops at all cannot list off-stop children.
+
+## 2026-12-28 — PR gate for F11, F12, F13, F19, F20
+- Child-safety review (Sonnet xhigh): CHANGES REQUIRED, fixed in ab22bcb, re-review PASS WITH SUGGESTIONS.
+- Open owner decisions: a child suspended before a trip starts cannot be rostered or recorded even if they board; a no-show attendant leaves a trip that dispatch cannot close; a multi-day absence cannot be shortened after day 1's cut-off.
+- Verified on private MySQL 8.0.46: 333 tests / 1955 assertions; migrate, rollback and re-apply of the new migrations; Gitleaks clean on main..HEAD; no composer/package/env change.
+- Browser (Brave): new workflows 12/12; F5 31/31, cross-feature 14/14, F1-F4 chain 11/11, F4 seats 3/3; F6 24/25 — the one miss is the script's hard-coded past date (the seeded unfit bus is dated relative to today, so it is still fit on that date).
+- Deploy while no trip is in progress (running trips take their roster late).
