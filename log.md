@@ -474,7 +474,7 @@ Branch `work/f19-route-changes` (base `8f0fba0`).
 - Only `students.route_id` / `stop_id` change; trips and boarding records are untouched.
 
 ### Tests run (SQLite)
-- `RouteChangeTest` 22/22 (137 assertions). `FleetManagementTest` 7/7, `RouteManagementTest` 7/7, `TripGenerationTest` 31/31, `ExampleTest` 3/3.
+- `RouteChangeTest` 22/22 (137 assertions). `FleetManagementTest` 7/7, `RouteManagementTest` 7/7, `TripGenerationTest` 31/31, `TripSchedulingTest` 16/16, `ExampleTest` 3/3.
 
 ### Limitations
 - Row locking was not exercised on MySQL, and no browser check was run.

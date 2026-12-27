@@ -25,7 +25,7 @@ class RouteChangeService
     /**
      * @param  int  $studentId  must be one of the guardian's children
      *
-     * @throws DomainException when the child already has an open request or nothing would change
+     * @throws DomainException when the child already has an open request
      */
     public function submit(Guardian $guardian, int $studentId, int $routeId, int $stopId, string $effectiveDate): RouteChangeRequest
     {

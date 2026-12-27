@@ -13,7 +13,7 @@ return new class extends Migration
             $table->timestamp('decided_at')->nullable();
             $table->timestamp('applied_at')->nullable();
             // Why a due change could not be applied; also stops the daily run from repeating the same notice.
-            $table->string('blocked_reason')->nullable();
+            $table->text('blocked_reason')->nullable(); // text: it embeds names of up to 255 characters
         });
     }
 
