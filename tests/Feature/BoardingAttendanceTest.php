@@ -139,6 +139,9 @@ class BoardingAttendanceTest extends TestCase
 
             $this->mark('absent')->assertSessionHasErrors('boarding');
             $this->assertSame(BoardingEvent::BOARDING_BOARDED, BoardingEvent::sole()->boarding_status);
+            $this->actingAs($this->attendant)->get(route('boarding.index'))
+                ->assertOk()
+                ->assertDontSee(route('boarding.mark', [$this->tripStop, $this->student]));
         }
         $this->assertSame(1, Notification::count());
     }

@@ -381,3 +381,29 @@ Deferred, with reasons (not blockers):
 
 ### Regression tests for the accessibility corrections (added after the re-review, tests only)
 The re-reviewer suggested pinning the new markup. Added to `GuardianPickupTest`: `test_each_invalid_field_on_the_nomination_form_is_flagged_and_tied_to_its_own_message` (all five fields carry `aria-invalid` and an `aria-describedby` that points at a non-empty `<p id="<field>-error">`) and `test_a_clean_nomination_form_carries_no_error_markup`. RED/GREEN proven: green with the fix; with the pre-fix `pickups/create.blade.php` restored temporarily the first test fails. Full suite on private MySQL 8.0.46 afterwards: 155 tests, 734 assertions, 0 failures. No production code changed in this step.
+
+---
+
+## 2026-12-28 · F11 Boarding attendance (SRS R5) · branch `feature/f11-completion` (local only)
+
+**Changes**
+- `HandoverService::markAttendance` (new): boarded / absent / no-show with all rules; `markBoardedOnVan` now delegates to it, so the handover page's "Mark on van" also notifies guardians.
+- `BoardingController` (was a stub), view `attendant/stop` (was a stub), explicit routes `boarding.index` (attendant, dispatcher) and `boarding.mark` (attendant) replacing `Route::resource('boarding')`.
+- `BoardingEvent`: `BOARDING_NO_SHOW` and `BOARDING_MARKS`. No migration (column is `string(20)`).
+- `trips/show`: "Boarding" link. Test: `tests/Feature/BoardingAttendanceTest.php`.
+
+**Decisions**
+- Guardians are notified only when the mark changes; a change is labelled "Correction:". Corrections only while handover is pending.
+- Trip row is locked during a mark, serialising first-time marks (no boarding row exists to lock); 3 attempts on deadlock.
+- Suspended children are never boarded; inactive children are now refused too (direct POST could board them before). Either can still be corrected off the van.
+- Arrival at the stop is not required to mark (afternoon trips board at school). Planned absence (pending or approved row covering the trip date) is a hint only.
+- "No drop-off without boarding" was already enforced by F15's `recordFinalHandover` / `markUnattended`; tests added, code unchanged.
+
+**Verification** (PHP 8.3, SQLite)
+- BoardingAttendanceTest 13/13; LiveTracking 20/20, MonthlyBilling 17/17, PreTripChecklist 9/9, TripScheduling 16/16.
+- UnattendedDropTest 6/7: `test_role_authorization_and_tenant_isolation` (line 318) fails identically on base `8f0fba0`; not changed here.
+- Not run: full suite, browser, MySQL (so the row locking is untested), independent §27 review.
+
+**Limitations**
+- A child whose stop is not on the trip is only listed by name (use the handover page to put them on the van).
+- F13 head count and trip-close blocking are not part of this change.
