@@ -410,6 +410,22 @@ class TripGenerationTest extends TestCase
         $this->assertStringContainsString('belongs to another provider', implode(' ', $result['skipped']));
     }
 
+    public function test_no_trip_is_created_without_a_working_attendant(): void
+    {
+        $route = $this->route($this->alpha, 'Crewed Line');
+        $assignment = $this->assign($route, $this->vehicle($this->alpha, 'CREW-1'), $this->driver($this->alpha, 'crew@test.example'), 'morning');
+        $attendant = $assignment->attendant;
+
+        foreach ([['is_active' => false], ['is_active' => true, 'role' => User::ROLE_DRIVER], null] as $change) {
+            $change === null ? $assignment->update(['attendant_id' => null]) : $attendant->update($change);
+
+            $result = $this->generate($this->alpha);
+
+            $this->assertSame(0, Trip::count());
+            $this->assertStringContainsString('no working attendant', implode(' ', $result['skipped']));
+        }
+    }
+
     // ---- dispatcher button (HTTP) -------------------------------------------------------------------------
 
     public function test_a_dispatcher_generates_trips_for_their_own_provider_only(): void
@@ -563,6 +579,7 @@ class TripGenerationTest extends TestCase
             'route_id' => $route->id,
             'vehicle_id' => $vehicle->id,
             'driver_id' => $driver->id,
+            'attendant_id' => $this->staff(Provider::findOrFail($route->provider_id), User::ROLE_ATTENDANT, "att-{$driver->id}-{$shift}-{$route->id}@test.example")->id,
             'shift' => $shift,
             'is_active' => $active,
         ]);

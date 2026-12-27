@@ -5,14 +5,22 @@ namespace App\Services;
 use App\Models\Alert;
 use App\Models\AuthorizedPickup;
 use App\Models\BoardingEvent;
+use App\Models\Guardian;
+use App\Models\PinLockClearance;
 use App\Models\Student;
 use App\Models\Trip;
 use App\Models\User;
 use DomainException;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
+ * SRS F14: Verified handover. A child is released only against a linked guardian's daily PIN or an
+ * approved pickup person. The exceptions are a dispatcher closing with a note an unattended (F15) case
+ * that an attendant marked, and the assigned attendant recording a morning-trip school drop-off with a note.
+ * Three wrong PINs lock handover until a dispatcher clears the lock.
+ *
  * SRS F15: Unattended drop exception.
  *
  * When no authorized person is at the stop, the attendant marks "no one at stop":
@@ -21,7 +29,18 @@ use Illuminate\Validation\ValidationException;
  */
 class HandoverService
 {
+    private const MAX_PIN_TRIES = 3;
+
     public function __construct(private NotificationService $notifier, private ReconciliationService $reconciliation) {}
+
+    /** Today's PIN, derived from the app key so that no PIN is ever stored. */
+    public function pinFor(Guardian $guardian): string
+    {
+        $digits = (int) config('transport.handover.pin_digits');
+        $hash = hash_hmac('sha256', "handover-pin|{$guardian->id}|".today()->toDateString(), (string) config('app.key'));
+
+        return str_pad((string) (hexdec(substr($hash, 0, 12)) % (10 ** $digits)), $digits, '0', STR_PAD_LEFT);
+    }
 
     public function markUnattended(BoardingEvent $event, User $actor, ?string $note = null): BoardingEvent
     {
@@ -108,10 +127,13 @@ class HandoverService
         User $actor,
         ?AuthorizedPickup $pickup = null,
         ?string $note = null,
+        #[\SensitiveParameter] ?string $pin = null,
+        bool $schoolDrop = false,
     ): BoardingEvent {
         $cleanNote = $note !== null && trim($note) !== '' ? trim($note) : null;
 
-        return DB::transaction(function () use ($event, $actor, $pickup, $cleanNote) {
+        $result = DB::transaction(function () use ($event, $actor, $pickup, $cleanNote, $pin, $schoolDrop) {
+            // Trip row first, then the child's record, then guardians: the same order everywhere.
             $trip = $this->lockTrip($event->trip_id);
             $locked = BoardingEvent::query()->lockForUpdate()->findOrFail($event->id);
             $locked->loadMissing(['trip.route', 'student', 'stop']);
@@ -124,24 +146,78 @@ class HandoverService
                 throw new DomainException('Handover has already been recorded for this child.');
             }
 
-            if ($pickup !== null) {
-                $pickup->loadMissing('guardian');
-                $valid = (int) $pickup->student_id === (int) $locked->student_id
-                    && $pickup->isApproved()
-                    && (int) $pickup->guardian->provider_id === (int) $locked->trip->provider_id;
+            $unattended = $locked->handover_status === BoardingEvent::HANDOVER_UNATTENDED;
+            // Not for a case dispatch marked itself (trip without an attendant): that would let dispatch
+            // release any child on a note alone.
+            $dispatcherOnUnattended = $unattended && $actor->hasRole(User::ROLE_DISPATCHER)
+                && ! $locked->unattendedMarkedBy?->hasRole(User::ROLE_DISPATCHER);
+            $guardian = null;
 
-                if (! $valid) {
-                    throw new DomainException('Choose an approved pickup person for this child.');
+            if ($pin === null && $pickup === null && $schoolDrop) {
+                // No guardian PIN or nominated pickup exists at the school gate, so a morning drop-off needs a note.
+                if ($trip->shift !== Trip::SHIFT_MORNING || $trip->status !== Trip::STATUS_IN_PROGRESS
+                    || ! $actor->hasRole(User::ROLE_ATTENDANT) || (int) $trip->attendant_id !== (int) $actor->id) {
+                    throw new DomainException('Only the assigned attendant can record a school drop-off, on a morning trip in progress.');
+                }
+
+                // The child cannot be received at school while the bus is still on the way.
+                if (! $trip->canClose()) {
+                    throw new DomainException('Mark every stop as reached before recording a school drop-off.');
+                }
+
+                if ($cleanNote === null) {
+                    throw ValidationException::withMessages(['handover_note' => 'Enter a note saying who received the child at school.']);
+                }
+
+                if ($this->lockGuardiansOf($locked->student)->contains->pin_locked) {
+                    throw new DomainException('Handover is locked after three wrong PINs. A dispatcher must clear the lock.');
+                }
+
+                $method = BoardingEvent::METHOD_SCHOOL;
+            } elseif ($pin === null && $pickup === null) {
+                if(! $dispatcherOnUnattended || $cleanNote === null) {
+                    throw ValidationException::withMessages($dispatcherOnUnattended
+                        ? ['handover_note' => 'Enter the guardian PIN, select an approved pickup person or enter a handover note.']
+                        : ['pin' => 'Enter the guardian PIN or select an approved pickup person.']);
+                }
+
+                $method = BoardingEvent::METHOD_DISPATCHER;
+            } else {
+                if ($pickup !== null) {
+                    $pickup->loadMissing('guardian');
+                    $valid = (int) $pickup->student_id === (int) $locked->student_id
+                        && $pickup->isApproved()
+                        && (int) $pickup->guardian->provider_id === (int) $locked->trip->provider_id;
+
+                    if (! $valid) {
+                        throw new DomainException('Choose an approved pickup person for this child.');
+                    }
+                }
+
+                $guardians = $this->lockGuardiansOf($locked->student);
+
+                if ($guardians->contains->pin_locked) {
+                    throw new DomainException('Handover is locked after three wrong PINs. A dispatcher must clear the lock.');
+                }
+
+                $method = BoardingEvent::METHOD_PICKUP;
+
+                if ($pin !== null) {
+                    if ($guardians->isEmpty()) {
+                        throw new DomainException('No guardian is linked to this child, so there is no PIN to check.');
+                    }
+
+                    $guardian = $guardians->first(fn (Guardian $g) => hash_equals($this->pinFor($g), $pin));
+
+                    // Returned, not thrown: an exception here would roll the attempt counter back.
+                    if ($guardian === null) {
+                        return $this->recordWrongPin($locked, $guardians, $actor);
+                    }
+
+                    $guardians->each->update(['failed_pin_attempts' => 0]);
+                    $method = BoardingEvent::METHOD_PIN;
                 }
             }
-
-            if ($pickup === null && $cleanNote === null) {
-                throw ValidationException::withMessages([
-                    'handover_note' => 'Select an approved pickup person or enter a handover note.',
-                ]);
-            }
-
-            $wasUnattended = $locked->handover_status === BoardingEvent::HANDOVER_UNATTENDED;
 
             $locked->update([
                 'handover_status' => BoardingEvent::HANDOVER_VERIFIED,
@@ -152,6 +228,8 @@ class HandoverService
                 'dropped_off_at' => now(),
                 'handover_recorded_by' => $actor->id,
                 'handover_note' => $cleanNote,
+                'handover_method' => $method,
+                'verified_guardian_id' => $guardian?->id,
             ]);
 
             Alert::query()
@@ -161,33 +239,132 @@ class HandoverService
                 ->get()
                 ->each->resolve();
 
-            $this->reconciliation->reconcile($trip);
+            $this->reconciliation->reconcile($trip); // never reached on a wrong PIN, which returns above
 
-            if ($wasUnattended) {
-                $recipientSummary = $pickup
-                    ? "{$pickup->name} ({$pickup->relation})".($cleanNote ? " — {$cleanNote}" : '')
-                    : $cleanNote;
+            $recipient = match (true) {
+                $guardian !== null => "{$guardian->user->name} (guardian PIN)",
+                $pickup !== null => "{$pickup->name} ({$pickup->relation})",
+                $method === BoardingEvent::METHOD_SCHOOL => 'school drop-off',
+                default => null,
+            };
+            $recipientSummary = implode(' — ', array_filter([$recipient, $cleanNote]));
 
-                $body = "Final handover recorded for {$locked->student->name} ({$locked->trip->route->name}) "
-                    ."by {$actor->name}: {$recipientSummary}.";
+            $body = "Final handover recorded for {$locked->student->name} ({$locked->trip->route->name}) "
+                ."by {$actor->name}: {$recipientSummary}.";
 
+            // Dispatch only hears about releases that close an exception; guardians hear about every one.
+            if ($unattended) {
                 $this->notifier->send(
                     $this->notifier->dispatchersOf($locked->trip->provider_id),
                     'handover_completed',
                     "Handover recorded: {$locked->student->name}",
                     $body,
                 );
-
-                $this->notifier->send(
-                    $this->notifier->guardianUsersOf([$locked->student]),
-                    'handover_completed',
-                    "Handover recorded for {$locked->student->name}",
-                    $body,
-                );
             }
+
+            // Sent once: a second release of the same record is refused above.
+            $this->notifier->send(
+                $this->notifier->guardianUsersOf([$locked->student]),
+                'handover_completed',
+                "Handover recorded for {$locked->student->name}",
+                $body,
+            );
 
             return $locked;
         });
+
+        if (is_string($result)) {
+            throw ValidationException::withMessages(['pin' => $result]);
+        }
+
+        return $result;
+    }
+
+    /** Dispatcher action: clear the lock on every guardian of this child, recording who and why. */
+    public function clearLock(Student $student, User $actor, string $reason): void
+    {
+        DB::transaction(function () use ($student, $actor, $reason) {
+            $guardians = $this->lockGuardiansOf($student);
+
+            if (! $guardians->contains->pin_locked) {
+                throw new DomainException('Handover is not locked for this child.');
+            }
+
+            $guardians->each->update(['failed_pin_attempts' => 0, 'pin_locked' => false]);
+
+            $lockAlerts = Alert::query()
+                ->where('provider_id', $student->provider_id)
+                ->where('type', Alert::TYPE_PIN_LOCK)
+                ->whereHas('boardingEvent.student.guardians', fn ($q) => $q->whereKey($guardians->modelKeys()));
+
+            PinLockClearance::create([
+                'provider_id' => $student->provider_id,
+                'student_id' => $student->id,
+                // The trip that raised this lock, even if someone already resolved its alert.
+                'trip_id' => (clone $lockAlerts)->latest('id')->value('trip_id'),
+                'cleared_by' => $actor->id,
+                'reason' => $reason,
+            ]);
+
+            $lockAlerts->where('status', '!=', Alert::STATUS_RESOLVED)->get()->each->resolve();
+        });
+    }
+
+    /**
+     * The child's guardians, row-locked in id order so that parallel guesses queue up
+     * (siblings share guardians) and cannot get past three.
+     *
+     * @return Collection<int, Guardian>
+     */
+    private function lockGuardiansOf(Student $student): Collection
+    {
+        return Guardian::query()
+            ->whereKey($student->guardians()->pluck('guardians.id')->all())
+            ->where('provider_id', $student->provider_id)
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get();
+    }
+
+    /**
+     * @param  Collection<int, Guardian>  $guardians
+     * @return string the message for the attendant
+     */
+    private function recordWrongPin(BoardingEvent $event, Collection $guardians, User $actor): string
+    {
+        foreach ($guardians as $guardian) {
+            $tries = min($guardian->failed_pin_attempts + 1, self::MAX_PIN_TRIES);
+            $guardian->update(['failed_pin_attempts' => $tries, 'pin_locked' => $tries >= self::MAX_PIN_TRIES]);
+        }
+
+        if (! $guardians->contains->pin_locked) {
+            $left = self::MAX_PIN_TRIES - $guardians->max('failed_pin_attempts');
+
+            return "Wrong PIN. {$left} ".($left === 1 ? 'try' : 'tries').' left.';
+        }
+
+        $trip = $event->trip;
+        $message = "Handover locked for {$event->student->name} ({$trip->route->name}, {$trip->shift}): "
+            ."three wrong guardian PINs, last entered by {$actor->name}. A dispatcher must clear the lock on the Handover page.";
+
+        Alert::create([
+            'provider_id' => $trip->provider_id,
+            'trip_id' => $trip->id,
+            'boarding_event_id' => $event->id,
+            'type' => Alert::TYPE_PIN_LOCK,
+            'severity' => Alert::SEVERITY_CRITICAL,
+            'status' => Alert::STATUS_OPEN,
+            'message' => $message,
+        ]);
+
+        $this->notifier->send(
+            $this->notifier->dispatchersOf($trip->provider_id),
+            'handover_locked',
+            "Handover locked: {$event->student->name}",
+            $message,
+        );
+
+        return 'Wrong PIN three times. Handover is locked and the dispatcher has been alerted.';
     }
 
     /** The handover page's "Mark on van": the same mark, rules and notification as F11 boarding. */

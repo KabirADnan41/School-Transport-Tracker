@@ -2,7 +2,6 @@
 
 @php
     $morning = $trip->shift === \App\Models\Trip::SHIFT_MORNING;
-    $started = $trip->status !== \App\Models\Trip::STATUS_SCHEDULED;
 @endphp
 
 @section('content')
@@ -29,22 +28,16 @@
                 </div>
                 <p class="mt-1 text-sm text-gray-600">Stop: {{ $event->stop?->name ?? $event->student->stop?->name ?? '—' }}</p>
 
-                @if ($morning && $started)
+                {{-- F14: at school the assigned attendant records a school drop-off; everyone else uses the handover page. --}}
+                @if ($morning && $trip->status === \App\Models\Trip::STATUS_IN_PROGRESS && $trip->canClose() && auth()->id() === $trip->attendant_id)
                     <form method="POST" action="{{ route('handover.verify', $event) }}"
                           class="mt-3 grid gap-3 border-t border-gray-100 pt-3 sm:grid-cols-3 sm:items-end"
                           onsubmit="return confirm(@js("Record that {$event->student->name} has left the van?"))">
                         @csrf
+                        <input type="hidden" name="school_drop" value="1">
+                        @include('attendant.partials.pickup-choices', ['event' => $event, 'isAttendant' => true, 'pickups' => $approvedPickups->get($event->student_id, []), 'noneLabel' => 'None (received at school)'])
                         <div>
-                            <label for="pickup-{{ $event->id }}" class="block text-xs font-medium text-gray-700">Approved pickup person (optional)</label>
-                            <select id="pickup-{{ $event->id }}" name="authorized_pickup_id" class="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2 text-sm">
-                                <option value="">None (specify in note)</option>
-                                @foreach ($approvedPickups->get($event->student_id, []) as $pickup)
-                                    <option value="{{ $pickup->id }}">{{ $pickup->name }} ({{ $pickup->relation }})</option>
-                                @endforeach
-                            </select>
-                        </div>
-                        <div>
-                            <label for="note-{{ $event->id }}" class="block text-xs font-medium text-gray-700">Where / to whom</label>
+                            <label for="note-{{ $event->id }}" class="block text-xs font-medium text-gray-700">Who received the child (required without a pickup person)</label>
                             <input id="note-{{ $event->id }}" name="handover_note" type="text" maxlength="500"
                                    placeholder="e.g. Received by class teacher"
                                    class="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2 text-sm">

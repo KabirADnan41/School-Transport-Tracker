@@ -663,3 +663,21 @@ Not verified / limitations
 - **Open (team):** contribution statements and the "can explain" column in the AI disclosure table.
 
 ### README review (Sonnet xhigh): PASS WITH SUGGESTIONS; all seven applied (2026-12-28)
+
+## 2026-12-28 - F14 verified handover on top of hardening · branch `feature/f14-verified-handover` (local only, base `bc272d5`)
+
+**Ported** F14 as reviewed on `integration/full-project-final-verification` (`9857fc5`): guardian daily PIN or approved pickup person, three-try lock with dispatcher alert, pickup photo for the carrying attendant only, delay-only trip alerts for guardians, morning school drop-off. README untouched.
+
+**Owner-approved interpretation - school drop-off without a PIN.** The SRS defines no school arrival. A release without PIN or pickup is allowed only on a morning trip that is in progress with every stop reached, for a child marked boarded, recorded by the trip's assigned attendant with a note; the user and time are stored (`handover_recorded_by`, `dropped_off_at`, method `school`). Never for afternoon or roadside release; refused while PIN-locked.
+
+**Added**
+- Missing attendant. Cause: `staff_assignments.attendant_id` is nullable and neither generation nor start checked it. Both now require an active attendant (F3). A dispatcher can put a replacement (same provider, active, free in that shift) on a scheduled or running trip that has none (`trips.attendant`); it changes no handover.
+- Dispatch can no longer close with only a note a case dispatch itself marked "no one at stop" (that was a note-only release on attendant-less trips). The note override for attendant-marked F15 cases is unchanged.
+- Clearing a PIN lock needs a reason; `pin_lock_clearances` (migration `2026_12_31_000001`, with `down`) records provider, child, lock trip, dispatcher, time, reason. No PIN is stored. That dispatcher can then not be deleted, only made inactive.
+- Guardians get one in-app notification (F20) for every release, not only for unattended cases; dispatchers as before.
+
+**Changed expectations**: trip-generation fixtures now include attendants; the attendant-less reconciliation test now resolves through a replacement attendant.
+
+**Limitations**: the staff assignment form still allows an empty attendant (trip generation skips it and says why). Clearance records have no screen. A dispatcher typing a PIN into the free-text reason is not detected.
+
+**Verification**: full SQLite suite (counts in the commit message). Not run: MySQL, browser, independent review.

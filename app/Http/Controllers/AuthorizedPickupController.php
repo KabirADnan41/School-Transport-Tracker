@@ -110,15 +110,17 @@ class AuthorizedPickupController extends Controller
         return $this->decide($request, $pickup, AuthorizedPickup::STATUS_REJECTED);
     }
 
-    /** Stream a pickup photo from private storage to the owning guardian or the provider admin only. */
+    /** Stream a pickup photo from private storage to the owning guardian, the provider admin or the attendant at handover. */
     public function photo(Request $request, AuthorizedPickup $pickup): StreamedResponse
     {
         $pickup->loadMissing('guardian');
         $user = $request->user();
 
-        $allowed = $user->hasRole(User::ROLE_ADMIN)
-            ? $pickup->guardian->provider_id === $this->providerId($request)
-            : $pickup->guardian_id === ($user->guardian?->id ?? 0);
+        $allowed = match (true) {
+            $user->hasRole(User::ROLE_ADMIN) => $pickup->guardian->provider_id === $this->providerId($request),
+            $user->hasRole(User::ROLE_ATTENDANT) => $pickup->viewableByAttendant($user),
+            default => $pickup->guardian_id === ($user->guardian?->id ?? 0),
+        };
 
         abort_unless($allowed, 404);
 

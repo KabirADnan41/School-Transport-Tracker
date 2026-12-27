@@ -81,13 +81,15 @@ Route::middleware(['auth', EnsureAccountActive::class])->group(function () {
     });
     Route::middleware('role:admin,guardian')->group(function () {
         Route::get('pickups', [AuthorizedPickupController::class, 'index'])->name('pickups.index');
-        Route::get('pickups/{pickup}/photo', [AuthorizedPickupController::class, 'photo'])->name('pickups.photo');
     });
+    Route::get('pickups/{pickup}/photo', [AuthorizedPickupController::class, 'photo'])
+        ->middleware('role:admin,guardian,attendant')->name('pickups.photo');
 
     // R2-R4: Trips, Checklists, Live Tracking & Alerts
     Route::resource('trips', TripController::class)->only(['index', 'show']);
     Route::post('trips/{trip}/start', [TripController::class, 'start'])->name('trips.start');
     Route::post('trips/{trip}/complete', [TripController::class, 'complete'])->name('trips.complete');
+    Route::post('trips/{trip}/attendant', [TripController::class, 'assignAttendant'])->middleware('role:dispatcher')->name('trips.attendant');
     Route::resource('trips.checklist', TripChecklistController::class)->only(['index', 'store']);
     // F8 live location: drivers send a fix every 10 s, maps poll the live feed every 10 s.
     Route::get('track', [LocationController::class, 'track'])->name('track.index');
@@ -124,7 +126,9 @@ Route::middleware(['auth', EnsureAccountActive::class])->group(function () {
         Route::post('handover/{boardingEvent}/verify', [HandoverController::class, 'verify'])->name('handover.verify');
         Route::post('handover/{boardingEvent}/unattended', [HandoverController::class, 'markUnattended'])->name('handover.unattended');
         Route::post('handover/trips/{trip}/students/{student}/board', [HandoverController::class, 'markBoarded'])->name('handover.board');
+        Route::post('handover/students/{student}/unlock', [HandoverController::class, 'unlock'])->middleware('role:dispatcher')->name('handover.unlock');
     });
+    Route::get('handover/pin', [HandoverController::class, 'pin'])->middleware('role:guardian')->name('handover.pin');
 
     // R6: Incidents (F16: Driver, Attendant, Dispatcher report & view; Dispatcher transitions status)
     Route::middleware('role:driver,attendant,dispatcher')->group(function () {

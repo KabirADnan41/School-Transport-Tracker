@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\AbsenceRequest;
 use App\Models\AuthorizedPickup;
 use App\Models\BoardingEvent;
+use App\Models\Guardian;
 use App\Models\Student;
 use App\Models\Trip;
 use App\Models\User;
@@ -12,9 +13,12 @@ use App\Services\HandoverService;
 use DomainException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\View\View;
 
 /**
+ * SRS F14: Verified handover (guardian PIN or approved pickup person).
+ *
  * SRS F15: Unattended drop exception.
  *
  * Attendants (or dispatch, on a trip with no working attendant) mark "no one at stop" when
@@ -65,7 +69,7 @@ class HandoverController extends Controller
             ->forProvider($providerId)
             ->where('handover_status', BoardingEvent::HANDOVER_VERIFIED)
             ->tap($scopeToActor)
-            ->with(['trip.route', 'student', 'stop', 'handoverRecordedBy', 'unattendedMarkedBy'])
+            ->with(['trip.route', 'student', 'stop', 'verifiedGuardian.user', 'handoverRecordedBy', 'unattendedMarkedBy'])
             ->latest('dropped_off_at')
             ->limit(20)
             ->get();
@@ -119,7 +123,16 @@ class HandoverController extends Controller
                 ->get()
                 ->groupBy('student_id');
 
+        $lockedStudents = $isAttendant
+            ? collect()
+            : Student::query()
+                ->where('provider_id', $providerId)
+                ->whereHas('guardians', fn ($q) => $q->where('guardians.provider_id', $providerId)->where('pin_locked', true))
+                ->orderBy('name')
+                ->get();
+
         return view('attendant.handover', [
+            'lockedStudents' => $lockedStudents,
             'unattendedCases' => $unattendedCases,
             'pendingHandovers' => $pendingHandovers,
             'resolvedHandovers' => $resolvedHandovers,
@@ -172,9 +185,14 @@ class HandoverController extends Controller
 
         abort_unless($isAssignedAttendant || $isDispatcher, 403);
 
+        // Lets the page mark the right card's field when the handover is refused.
+        $request->session()->flash('handover_event', $boardingEvent->id);
+
         $data = $request->validate([
+            'pin' => ['nullable', 'digits:'.config('transport.handover.pin_digits')],
             'authorized_pickup_id' => ['nullable', 'integer'],
             'handover_note' => ['nullable', 'string', 'max:500'],
+            'school_drop' => ['nullable', 'boolean'],
         ]);
 
         $pickup = null;
@@ -191,12 +209,43 @@ class HandoverController extends Controller
                 $user,
                 $pickup,
                 $data['handover_note'] ?? null,
+                $data['pin'] ?? null,
+                $request->boolean('school_drop'),
             );
         } catch (DomainException $e) {
             return back()->withErrors(['handover' => $e->getMessage()]);
         }
 
         return back()->with('status', "Final handover recorded for {$boardingEvent->student->name}.");
+    }
+
+    /** The guardian's own PIN for today. Nobody else can see it. */
+    public function pin(Request $request): Response
+    {
+        $guardian = Guardian::query()
+            ->where('user_id', $request->user()->id)
+            ->where('provider_id', $this->providerId($request))
+            ->with('students')
+            ->firstOrFail();
+
+        return response()
+            ->view('guardian.handover-pin', ['guardian' => $guardian, 'pin' => $this->handovers->pinFor($guardian)])
+            ->header('Cache-Control', 'no-store, private');
+    }
+
+    public function unlock(Request $request, Student $student): RedirectResponse
+    {
+        abort_unless((int) $student->provider_id === $this->providerId($request), 404);
+
+        $data = $request->validate(['reason' => ['required', 'string', 'max:500']]);
+
+        try {
+            $this->handovers->clearLock($student, $request->user(), $data['reason']);
+        } catch (DomainException $e) {
+            return back()->withErrors(['handover' => $e->getMessage()]);
+        }
+
+        return back()->with('status', "Handover lock cleared for {$student->name}.");
     }
 
     public function markBoarded(Request $request, Trip $trip, Student $student): RedirectResponse

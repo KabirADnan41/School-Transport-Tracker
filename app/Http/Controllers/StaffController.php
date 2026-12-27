@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\PinLockClearance;
 use App\Models\StaffAssignment;
 use App\Models\Trip;
 use App\Models\User;
@@ -79,7 +80,8 @@ class StaffController extends Controller
         $this->authorizeMember($request, $staff);
 
         $busy = StaffAssignment::query()->where('driver_id', $staff->id)->orWhere('attendant_id', $staff->id)->exists()
-            || Trip::query()->where('driver_id', $staff->id)->orWhere('attendant_id', $staff->id)->exists();
+            || Trip::query()->where('driver_id', $staff->id)->orWhere('attendant_id', $staff->id)->exists()
+            || PinLockClearance::query()->where('cleared_by', $staff->id)->exists();
 
         if ($busy) {
             return back()->withErrors(['staff' => "{$staff->name} has crew assignments or trip history, so they cannot be deleted. Mark them inactive instead."]);

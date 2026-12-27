@@ -58,6 +58,7 @@ class DashboardController extends Controller
             ['track.index', 'Track Bus', "See your child's bus live, stops away and expected time"],
             ['absences.index', 'Absences', 'Tell us when your child will not ride'],
             ['pickups.index', 'Authorised Pickups', 'People allowed to receive your child'],
+            ['handover.pin', 'Handover PIN', "Today's code to release your child to you"],
             ['route-changes.index', 'Route Change', 'Request a new route or stop'],
             ['invoices.index', 'Fees', 'Invoices and payments'],
             ['notices.index', 'Notices', 'Announcements from your provider'],
