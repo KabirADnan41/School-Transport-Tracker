@@ -76,6 +76,19 @@ class Route extends Model
         return $capacity === null || $this->seatsTaken() < $capacity;
     }
 
+    /** Seats promised to approved route changes that have not moved their student here yet. */
+    public function seatsReserved(): int
+    {
+        return RouteChangeRequest::query()
+            ->where('requested_route_id', $this->id)
+            ->where('status', RouteChangeRequest::STATUS_APPROVED)
+            ->whereNull('applied_at')
+            // A stop change within this route, or an inactive student, adds no rider.
+            ->whereHas('student', fn ($q) => $q->where('status', '!=', Student::STATUS_INACTIVE)
+                ->where(fn ($q) => $q->whereNull('route_id')->orWhere('route_id', '!=', $this->id)))
+            ->count();
+    }
+
     public function nextStopOrder(): int
     {
         return ((int) $this->routeStops()->max('stop_order')) + 1;

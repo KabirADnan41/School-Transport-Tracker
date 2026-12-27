@@ -148,7 +148,13 @@ Route::middleware('auth')->group(function () {
     Route::post('dues/enforce', [DuesController::class, 'enforce'])->middleware('role:admin')->name('dues.enforce');
 
     // R8: Communication
-    Route::resource('route-changes', RouteChangeRequestController::class);
+    // F19: guardians request a route or stop change, the dispatcher decides.
+    Route::get('route-changes', [RouteChangeRequestController::class, 'index'])->middleware('role:guardian,dispatcher')->name('route-changes.index');
+    Route::post('route-changes', [RouteChangeRequestController::class, 'store'])->middleware('role:guardian')->name('route-changes.store');
+    Route::middleware('role:dispatcher')->group(function () {
+        Route::post('route-changes/{routeChange}/approve', [RouteChangeRequestController::class, 'approve'])->name('route-changes.approve');
+        Route::post('route-changes/{routeChange}/reject', [RouteChangeRequestController::class, 'reject'])->name('route-changes.reject');
+    });
     Route::middleware('role:admin,dispatcher')->group(function () {
         Route::get('notices/create', [NoticeController::class, 'create'])->name('notices.create');
         Route::post('notices', [NoticeController::class, 'store'])->name('notices.store');

@@ -455,3 +455,29 @@ No migration: `absence_requests` already exists. No dependency changes.
 - Green: `HolidayTest` 20, `GuardianPickupTest` 52, `IncidentReportingTest` 5, `FleetManagementTest` 7, `RouteManagementTest` 7, `PreTripChecklistTest` 9, `TripSchedulingTest` 16, `TripGenerationTest` 31, `BillingFixesTest` 9, `OnlinePaymentTest` 12, `OnlinePaymentFixesTest` 9, `RoadRouteTest` 3, `PickupIdentityMigrationTest` 7 (1 skipped).
 - All 19 classes: 248 tests; the only failure is the `UnattendedDropTest` one already present on base.
 - Existing producers write to the same table (asserted by `TripSchedulingTest`: `delay_alert`, `bus_delay`; `MonthlyBillingTest`: `invoice`, reminders, suspension). The list shows every type.
+---
+
+## 2026-12-28 — F19 Route change requests (SRS R8)
+
+Branch `work/f19-route-changes` (base `8f0fba0`).
+
+### Changes
+- Migration `2026_12_28_000019`: `decided_by`, `decided_at`, `applied_at`, and `blocked_reason` on `route_change_requests`.
+- `RouteChangeService` (new): submit, approve, reject, applyDue. `Route::seatsReserved()` added; `seatCapacity()`, `seatsTaken()`, `hasAvailableSeats()` unchanged.
+- `RouteChangeRequestController`, `guardian/route-change`, `dispatcher/requests` replace the stubs; `Route::resource('route-changes')` replaced by four explicit role-protected routes.
+- Command `route-changes:apply`, scheduled 04:30 (before `trips:generate` at 05:00).
+
+### Decisions
+- Approving never moves the student, even if the date has arrived by then; the next 04:30 run does. No `--date` option, so nothing can be applied early.
+- Approval needs: current riders + approved, unapplied incoming < smallest active bus (no bus = no limit, as in F4). A stop change on the same route skips the seat check. At apply time only current riders count, so two approvals cannot block each other.
+- A blocked change (route full or inactive, stop removed, guardian unlinked, student inactive) stays unapplied, is retried daily, and notifies dispatchers and linked guardians only when the reason changes. The dispatcher may reject any open request, which also frees the reserved seat.
+- Only `students.route_id` / `stop_id` change; trips and boarding records are untouched.
+
+### Tests run (SQLite)
+- `RouteChangeTest` 22/22 (137 assertions). `FleetManagementTest` 7/7, `RouteManagementTest` 7/7, `TripGenerationTest` 31/31, `ExampleTest` 3/3.
+
+### Limitations
+- Row locking was not exercised on MySQL, and no browser check was run.
+- F4 student enrolment/transfer does not count reserved seats (and does not lock the route), so it can take a promised seat; the change is then blocked at apply time.
+- Deleting a route or stop still cascades away its requests (existing schema).
+- Independent review (§27) not yet run.
