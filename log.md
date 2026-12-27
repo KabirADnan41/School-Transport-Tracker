@@ -649,3 +649,17 @@ Not verified / limitations
 ## 2026-12-28 — Second project review (Sonnet xhigh): CHANGES REQUIRED; blank-phone login fixed
 - A login of only punctuation normalised to null and could match an account without a phone (introduced by the throttle change, never published). Fixed with a test. Added DEMO_PASSWORD to .env.example.
 - Deferred: assignment changes do not update already generated trips; rare deadlock between two concurrent fleet edits; Start button shown when start is refused.
+## 2026-12-28 — README rewrite (documentation only), branch `docs/update-project-readme`, base `8f0fba0`
+- **Changed:** `README.md` (replaced the Sprint 1 README) and this entry. No code, config or dependency changes.
+- **Content:** describes `main` as expected after the pending merge of F11, F12, F13, F19 and F20 (read from `feature/f12-f13-f19-f20-completion` @ `dbcd23c`); F14 is described as not implemented. Merge this only after, or together with, that PR.
+- **Found while writing:** the locked dev tool `laravel/pint` v1.32.1 requires PHP `^8.3.0`, although `composer.json` allows `^8.2`.
+- **Verification:** commands, accounts, schedule and limits checked by reading the source and lockfile. No installation step, artisan command or test was run. No independent review.
+- **Open:** `TODO-TEST-COUNT`, `TODO-COMMIT-SHA`, team contribution statements and the "can explain" column in the AI disclosure table.
+
+## 2026-12-28 — README finalised after PR #13 (documentation only), branch `docs/update-project-readme`, `main` @ `1fe0a3d`
+- **Changed:** merged `origin/main` (only conflict: `log.md`, both sides kept). README: filled commit and test figures (333 tests, 1955 assertions, MySQL 8.0.46, `1fe0a3d`, from the PR gate entry above); dispatcher's boarding role; replaced the stale no-stop roster limitation with the suspended-child and no-show-attendant ones.
+- **Validated** (Windows 11, PHP 8.3.36, clean local clone of this branch): `composer install` from the lockfile; `.env` copy, `key:generate`, SQLite file, `migrate`, `db:seed`, `trips:generate`, `schedule:list`, `serve`; `GET /login` 200; admin, dispatcher, driver, attendant and guardian sign in to `/dashboard`; `php artisan test` on SQLite: 332 passed, 1 skipped, 1951 assertions. No setup step needed a fix.
+- **Not validated:** MySQL setup and MySQL test run (figures are quoted, not re-run), Linux/macOS commands, cloning from GitHub, `schedule:work`/cron, production deployment notes, browser rendering. No independent review (documentation only).
+- **Open (team):** contribution statements and the "can explain" column in the AI disclosure table.
+
+### README review (Sonnet xhigh): PASS WITH SUGGESTIONS; all seven applied (2026-12-28)
