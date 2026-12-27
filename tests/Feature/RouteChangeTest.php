@@ -191,6 +191,16 @@ class RouteChangeTest extends TestCase
         $this->assertSame(RouteChangeRequest::STATUS_PENDING, $second->fresh()->status);
     }
 
+    public function test_a_request_whose_date_has_passed_cannot_be_approved(): void
+    {
+        $change = $this->pending();
+        $change->forceFill(['effective_date' => today()])->save();
+
+        $this->approve($change)->assertSessionHasErrors();
+
+        $this->assertSame(RouteChangeRequest::STATUS_PENDING, $change->fresh()->status);
+    }
+
     public function test_approval_counts_current_riders(): void
     {
         $this->bus($this->south, 1);

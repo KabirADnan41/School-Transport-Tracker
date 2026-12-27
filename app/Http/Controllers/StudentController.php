@@ -7,6 +7,7 @@ use App\Models\Route;
 use App\Models\Student;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
@@ -93,13 +94,18 @@ class StudentController extends Controller
         }
 
         // Deleting cascades boarding records: a child still on a van would drop out of the F13 head count.
-        if (BoardingEvent::query()->where('student_id', $student->id)->where('boarding_status', BoardingEvent::BOARDING_BOARDED)->whereNull('dropped_off_at')->exists()) {
-            return back()->withErrors(['student' => "{$student->name} is recorded on a van with no drop-off yet, so they cannot be deleted."]);
-        }
+        // Lock the student first so a boarding cannot slip in between the check and the cascade.
+        return DB::transaction(function () use ($student) {
+            Student::query()->lockForUpdate()->findOrFail($student->id);
 
-        $student->delete();
+            if (BoardingEvent::query()->where('student_id', $student->id)->where('boarding_status', BoardingEvent::BOARDING_BOARDED)->whereNull('dropped_off_at')->exists()) {
+                return back()->withErrors(['student' => "{$student->name} is recorded on a van with no drop-off yet, so they cannot be deleted."]);
+            }
 
-        return redirect()->route('students.index')->with('status', "{$student->name} deleted.");
+            $student->delete();
+
+            return redirect()->route('students.index')->with('status', "{$student->name} deleted.");
+        });
     }
 
     /** @return array<string, mixed> */

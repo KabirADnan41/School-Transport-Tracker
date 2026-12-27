@@ -58,6 +58,11 @@ class RouteChangeService
                 throw new DomainException('This request has already been decided.');
             }
 
+            // Guardians are told the child moves on this date, so it must still be ahead.
+            if ($change->effective_date->toDateString() <= today()->toDateString()) {
+                throw new DomainException('The effective date has passed. Reject this request and ask the guardian to send a new one.');
+            }
+
             if ($problem = $this->problem($change, $route, $student)) {
                 throw new DomainException($problem);
             }
@@ -114,8 +119,13 @@ class RouteChangeService
         $result = ['applied' => 0, 'blocked' => 0];
 
         foreach ($due as $change) {
-            if ($outcome = DB::transaction(fn () => $this->apply($change))) {
-                $result[$outcome]++;
+            // One failing change must not stop the rest of the daily run.
+            try {
+                if ($outcome = DB::transaction(fn () => $this->apply($change))) {
+                    $result[$outcome]++;
+                }
+            } catch (\Throwable $e) {
+                report($e);
             }
         }
 

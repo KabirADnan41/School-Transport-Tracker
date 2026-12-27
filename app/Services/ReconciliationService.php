@@ -88,11 +88,12 @@ class ReconciliationService
 
         // Once per new alert or new list of names, not on every retry. The alert text is no guide:
         // a handover may have refreshed it silently. Staff only: never another family's child.
-        if ($closing && ($isNew || ! Notification::query()->where('type', 'headcount_mismatch')->where('body', $message)->exists())) {
+        if ($closing && ($isNew || ! Notification::query()->where('type', 'headcount_mismatch')->where('body', $message)
+                ->whereIn('user_id', $this->notifier->dispatchersOf($trip->provider_id)->pluck('id'))->exists())) {
             $this->notifier->send(
                 $this->notifier->dispatchersOf($trip->provider_id),
                 'headcount_mismatch',
-                "Missing child: {$trip->route->name}",
+                \Illuminate\Support\Str::limit("Missing child: {$trip->route->name}", 250),
                 $message,
             );
         }

@@ -243,7 +243,7 @@ class HandoverService
                 'handover_status' => BoardingEvent::HANDOVER_PENDING,
                 'boarded_at' => now(),
             ]);
-        });
+        }, 3); // retried: InnoDB can deadlock two inserts that both locked a missing row
     }
 
     private function lockTrip(int $tripId): Trip
