@@ -254,26 +254,26 @@ class LiveTrackingTest extends TestCase
         $this->trips->startTrip($this->dhanmondi);
         $this->trips->recordStopArrival($this->stop('Dhanmondi 27'), CarbonImmutable::parse('2026-11-16 07:02:00'), CarbonImmutable::parse('2026-11-16 07:02:00'));
 
-        // The driver tapped "Arrived" at 07:02 but the bus really arrived at 07:12.
-        $this->at('2026-11-16 07:13:00');
+        // The driver tapped "Arrived" at 07:02 but the bus really arrived at 07:16.
+        $this->at('2026-11-16 07:17:00');
         $this->actingAs($this->user('driver@example.com'))
             ->from(route('trips.drive', $this->dhanmondi))
-            ->patch(route('trip-stops.arrival.update', $this->stop('Dhanmondi 27')), ['arrived_time' => '07:12'])
+            ->patch(route('trip-stops.arrival.update', $this->stop('Dhanmondi 27')), ['arrived_time' => '07:16'])
             ->assertRedirect(route('trips.drive', $this->dhanmondi))
-            ->assertSessionHas('status', fn ($m) => str_contains($m, '7:12 AM (12 min late)'));
+            ->assertSessionHas('status', fn ($m) => str_contains($m, '7:16 AM (16 min late)'));
 
-        $this->assertSame(12, $this->stop('Dhanmondi 27')->delay_minutes);
-        $this->assertTrue($this->dhanmondi->alerts()->where('type', 'delay')->exists()); // 12 min crosses the alert threshold
+        $this->assertSame(16, $this->stop('Dhanmondi 27')->delay_minutes);
+        $this->assertTrue($this->dhanmondi->alerts()->where('type', 'delay')->exists()); // 16 min crosses the alert threshold
 
         $this->actingAs($this->user('guardian@example.com'))->getJson(route('trips.live', $this->dhanmondi))
-            ->assertJsonPath('current_stop.arrived', '7:12 AM')
-            ->assertJsonPath('children.0.expected', '7:22 AM');
+            ->assertJsonPath('current_stop.arrived', '7:16 AM')
+            ->assertJsonPath('children.0.expected', '7:26 AM');
 
         // Corrected back to earlier: the expected times follow.
         $this->actingAs($this->user('dispatcher@example.com'))
-            ->patch(route('trip-stops.arrival.update', $this->stop('Dhanmondi 27')), ['arrived_time' => '07:05']);
+            ->patch(route('trip-stops.arrival.update', $this->stop('Dhanmondi 27')), ['arrived_time' => '07:09']);
         $this->actingAs($this->user('guardian@example.com'))->getJson(route('trips.live', $this->dhanmondi))
-            ->assertJsonPath('children.0.expected', '7:15 AM');
+            ->assertJsonPath('children.0.expected', '7:19 AM');
     }
 
     public function test_impossible_arrival_corrections_are_refused(): void

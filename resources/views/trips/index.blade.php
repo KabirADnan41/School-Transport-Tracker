@@ -81,7 +81,7 @@
                             </td>
                             <td class="px-4 py-3 tabular-nums">{{ $reached }}/{{ $trip->tripStops->count() }}</td>
                             <td class="px-4 py-3">
-                                @if ($trip->open_alerts_count > 0 || $maxDelay >= $threshold)
+                                @if ($trip->open_alerts_count > 0 || $maxDelay > $threshold)
                                     @include('partials.badge', ['tone' => $maxDelay >= config('transport.delay.critical_minutes') ? 'red' : 'orange', 'label' => $maxDelay > 0 ? "+{$maxDelay} min" : 'Late'])
                                 @else
                                     <span class="text-gray-400">On time</span>

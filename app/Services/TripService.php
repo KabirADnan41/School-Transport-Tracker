@@ -356,7 +356,7 @@ class TripService
             $next?->setRelation('trip', $trip);
             $scheduled = $next?->scheduledAt();
 
-            if (! $scheduled || ($late = (int) $scheduled->diffInMinutes($now, false)) < $threshold) {
+            if (! $scheduled || ($late = (int) $scheduled->diffInMinutes($now, false)) <= $threshold) {
                 continue;
             }
 

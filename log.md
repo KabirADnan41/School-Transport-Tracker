@@ -663,3 +663,10 @@ Not verified / limitations
 - **Open (team):** contribution statements and the "can explain" column in the AI disclosure table.
 
 ### README review (Sonnet xhigh): PASS WITH SUGGESTIONS; all seven applied (2026-12-28)
+
+## 2026-12-28 — F10 delay alert threshold, branch `fix/delay-alert-threshold`, base `bc272d5`
+- **Changed:** alert only when more than 15 minutes late (was 10 or more): `config/transport.php` default, `TripStop::isDelayed`, `TripService::detectOverdueStops`, `DelayCauseAnalyzer` (recurring, segment confidence), `trips/index` and `trips/show` badges.
+- **Cause analysis:** "carried over" no longer requires the earlier stop to be above the threshold (an alert at 16+ with under 5 min lost means at least 12 carried); otherwise 14→16 would report no cause.
+- **Unchanged:** severity tiers (major 20+, critical 30+), one alert per stop, re-notify only on escalation.
+- **Limitation:** delay is in whole minutes, so 15 min 59 s counts as 15. An env override of `TRANSPORT_DELAY_ALERT_MINUTES` still wins.
+- **Tests:** added 14/15/16 (arrival and overdue check) and duplicate prevention; moved existing 11–15 min fixtures to 16+ in `TripSchedulingTest` and `LiveTrackingTest`. SQLite only. No browser, MySQL or independent review.

@@ -44,6 +44,6 @@ class TripStop extends Model
     public function isDelayed(): bool
     {
         return $this->delay_minutes !== null
-            && $this->delay_minutes >= config('transport.delay.alert_minutes');
+            && $this->delay_minutes > config('transport.delay.alert_minutes');
     }
 }
