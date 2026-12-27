@@ -82,6 +82,11 @@ class Trip extends Model
         return $this->hasMany(Incident::class);
     }
 
+    public function boardingEvents(): HasMany
+    {
+        return $this->hasMany(BoardingEvent::class);
+    }
+
     /** Trips a user may see: staff see their provider's trips, crew see their own, guardians see their children's routes. */
     public function scopeVisibleTo(Builder $query, User $user): void
     {

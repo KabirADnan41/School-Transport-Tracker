@@ -30,6 +30,7 @@ class DashboardController extends Controller
             ['trips.index', 'Trips', "Today's trips and live status"],
             ['holidays.index', 'Holidays', 'Days when no trips are generated'],
             ['alerts.index', 'Alerts', 'Delays and head-count mismatches'],
+            ['handover.index', 'Handover & Drop Exceptions', 'Monitor unattended drop cases and record final handovers'],
             ['incidents.index', 'Incidents', 'Reported incidents and resolutions'],
             ['route-changes.index', 'Route Changes', 'Review guardian route-change requests'],
             ['absences.index', 'Absences', 'Planned student absences'],
@@ -43,6 +44,7 @@ class DashboardController extends Controller
         User::ROLE_ATTENDANT => [
             ['trips.index', 'My Trips', 'Stops and arrivals for your shift'],
             ['boarding.index', 'Boarding', 'Mark students boarded and verify handovers'],
+            ['handover.index', 'Handover & Drop Exceptions', 'Verify drop-offs or mark no one at stop'],
             ['incidents.index', 'Incidents', 'Report an incident'],
             ['notifications.index', 'Notifications', 'Messages from dispatch'],
         ],

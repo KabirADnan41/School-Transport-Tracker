@@ -13,6 +13,7 @@ class Alert extends Model
     public const TYPE_DELAY = 'delay';
     public const TYPE_LATE_START = 'late_start';
     public const TYPE_VEHICLE_UNFIT = 'vehicle_unfit';
+    public const TYPE_UNATTENDED_DROP = 'unattended_drop';
 
     public const SEVERITY_MINOR = 'minor';
     public const SEVERITY_MAJOR = 'major';
@@ -47,6 +48,11 @@ class Alert extends Model
     public function tripStop(): BelongsTo
     {
         return $this->belongsTo(TripStop::class);
+    }
+
+    public function boardingEvent(): BelongsTo
+    {
+        return $this->belongsTo(BoardingEvent::class);
     }
 
     public static function severityFor(int $delayMinutes): string

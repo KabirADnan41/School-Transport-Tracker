@@ -109,11 +109,22 @@ Route::middleware('auth')->group(function () {
     // R5: Child Safety, Boarding & Handover
     Route::resource('boarding', BoardingController::class);
     Route::resource('absences', AbsenceRequestController::class);
-    Route::post('handover/{boardingEvent}/verify', [HandoverController::class, 'verify'])->name('handover.verify');
-    Route::post('handover/{boardingEvent}/unattended', [HandoverController::class, 'markUnattended'])->name('handover.unattended');
+    Route::middleware('role:attendant,dispatcher')->group(function () {
+        Route::get('handover', [HandoverController::class, 'index'])->name('handover.index');
+        Route::post('handover/{boardingEvent}/verify', [HandoverController::class, 'verify'])->name('handover.verify');
+        Route::post('handover/{boardingEvent}/unattended', [HandoverController::class, 'markUnattended'])->name('handover.unattended');
+        Route::post('handover/trips/{trip}/students/{student}/board', [HandoverController::class, 'markBoarded'])->name('handover.board');
+    });
 
-    // R6: Incidents
-    Route::resource('incidents', IncidentController::class);
+    // R6: Incidents (F16: Driver, Attendant, Dispatcher report & view; Dispatcher transitions status)
+    Route::middleware('role:driver,attendant,dispatcher')->group(function () {
+        Route::resource('incidents', IncidentController::class)->only(['index', 'create', 'store', 'show']);
+        Route::get('incidents/{incident}/photo', [IncidentController::class, 'photo'])->name('incidents.photo');
+        Route::middleware('role:dispatcher')->group(function () {
+            Route::post('incidents/{incident}/in-progress', [IncidentController::class, 'markInProgress'])->name('incidents.in-progress');
+            Route::post('incidents/{incident}/resolve', [IncidentController::class, 'resolve'])->name('incidents.resolve');
+        });
+    });
 
     // R7: Billing & Dues
     Route::resource('invoices', InvoiceController::class)->only(['index', 'store', 'show']);
