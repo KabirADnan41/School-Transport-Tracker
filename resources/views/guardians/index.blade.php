@@ -8,10 +8,16 @@
             <h1 class="mt-1 text-2xl font-bold">Guardians</h1>
             <p class="text-sm text-gray-600">Link each guardian to the children they are responsible for.</p>
         </div>
-        <a href="{{ route('pickups.index', ['status' => 'pending']) }}"
-           class="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium hover:bg-gray-100">
-            Review pickup requests
-        </a>
+        <div class="flex flex-wrap gap-2">
+            <a href="{{ route('pickups.index', ['status' => 'pending']) }}"
+               class="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium hover:bg-gray-100">
+                Review pickup requests
+            </a>
+            <a href="{{ route('guardians.create') }}"
+               class="rounded-lg bg-amber-500 px-4 py-2 text-sm font-semibold text-gray-900 hover:bg-amber-400">
+                Add guardian
+            </a>
+        </div>
     </div>
 
     @if ($guardians->isEmpty())

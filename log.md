@@ -663,3 +663,10 @@ Not verified / limitations
 - **Open (team):** contribution statements and the "can explain" column in the AI disclosure table.
 
 ### README review (Sonnet xhigh): PASS WITH SUGGESTIONS; all seven applied (2026-12-28)
+
+## 2026-12-28 — F5: admin creates guardian accounts, branch `feature/guardian-accounts` (base `bc272d5`)
+- **Gap:** no screen created guardian accounts (`guardians/create` was an unrouted stub).
+- **Changed:** `GuardianController::create/store`, routes `guardians.create/store` (role:admin), `guardians/create.blade.php`, "Add guardian" button on the list, `tests/Feature/GuardianAccountTest.php`.
+- **Behaviour:** email and/or phone (same normalisation and uniqueness as staff and sign-in), password min 8, role and provider set server-side, User + Guardian in one transaction, then the existing link-children page.
+- **Limits:** no guardian edit, password reset or deactivate screen. Two simultaneous identical submits hit the database unique index (error page), as with staff accounts.
+- **Verification:** new tests failed first, then 6 passed; full SQLite suite 360 tests, 2111 assertions, 1 skipped. Not run: MySQL, browser, independent §27 review (no sub-agents for this task).

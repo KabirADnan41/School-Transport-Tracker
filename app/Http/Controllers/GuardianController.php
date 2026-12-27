@@ -4,15 +4,17 @@ namespace App\Http\Controllers;
 
 use App\Models\Guardian;
 use App\Models\Student;
+use App\Models\User;
 use App\Services\GuardianPickupService;
 use DomainException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
 /**
- * SRS F5 (admin side): link guardians to students.
+ * SRS F5 (admin side): create guardian accounts and link guardians to students.
  * Routes are admin-only (role:admin); every record is also checked against the admin's provider.
  */
 class GuardianController extends Controller
@@ -27,6 +29,32 @@ class GuardianController extends Controller
             ->values();
 
         return view('guardians.index', ['guardians' => $guardians]);
+    }
+
+    public function create(): View
+    {
+        return view('guardians.create');
+    }
+
+    public function store(Request $request): RedirectResponse
+    {
+        $providerId = $this->providerId($request);
+        $request->merge(['phone' => $this->normalizePhone($request->input('phone'))]);
+
+        // Only these fields come from the request; role and provider are set here.
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+            'email' => ['nullable', 'email', 'max:255', 'required_without:phone', Rule::unique('users', 'email')],
+            'phone' => ['nullable', 'string', 'max:20', 'required_without:email', Rule::unique('users', 'phone')],
+            'password' => ['required', 'string', 'min:8'],
+        ]);
+
+        $guardian = DB::transaction(fn () => User::create(
+            $data + ['provider_id' => $providerId, 'role' => User::ROLE_GUARDIAN, 'is_active' => true]
+        )->guardian()->create(['provider_id' => $providerId]));
+
+        return redirect()->route('guardians.edit', $guardian)
+            ->with('status', "{$guardian->user->name}'s account was created. Now link their children.");
     }
 
     public function edit(Request $request, Guardian $guardian): View
