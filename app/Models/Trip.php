@@ -97,7 +97,8 @@ class Trip extends Model
             User::ROLE_DRIVER => $query->where('driver_id', $user->id),
             User::ROLE_ATTENDANT => $query->where('attendant_id', $user->id),
             User::ROLE_GUARDIAN => $query->whereIn('route_id',
-                $user->guardian?->students()->whereNotNull('students.route_id')->pluck('students.route_id') ?? []),
+                $user->guardian?->students()->whereNotNull('students.route_id')
+                    ->where('students.status', '!=', Student::STATUS_INACTIVE)->pluck('students.route_id') ?? []),
             default => null,
         };
     }

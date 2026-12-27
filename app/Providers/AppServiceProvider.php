@@ -3,13 +3,13 @@
 namespace App\Providers;
 
 use App\Services\Gateways\PaymentGateway;
+use App\Services\Gateways\PaymentGatewayUnavailable;
 use App\Services\Gateways\SandboxGateway;
 use App\Models\Invoice;
 use App\Models\Notification;
 use App\Models\User;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
-use RuntimeException;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -23,12 +23,12 @@ class AppServiceProvider extends ServiceProvider
             $driver = config('transport.billing.gateway.driver');
 
             if ($driver === 'sandbox' && $this->app->isProduction()) {
-                throw new RuntimeException('The sandbox payment gateway cannot be used in production. Set PAYMENT_GATEWAY to a real gateway.');
+                throw new PaymentGatewayUnavailable('The sandbox payment gateway cannot be used in production. Set PAYMENT_GATEWAY to a real gateway.');
             }
 
             return match ($driver) {
                 'sandbox' => new SandboxGateway,
-                default => throw new RuntimeException("Unknown payment gateway [{$driver}]."),
+                default => throw new PaymentGatewayUnavailable("Unknown payment gateway [{$driver}]."),
             };
         });
     }

@@ -345,6 +345,12 @@ class RouteController extends Controller
             ]);
         }
 
+        if ($stop->tripStops()->exists()) {
+            return back()->withErrors([
+                'stop' => "Cannot delete stop '{$stop->name}': past trips stopped there.",
+            ]);
+        }
+
         $stop->delete();
 
         return back()->with('status', "Stop '{$stop->name}' was deleted successfully.");

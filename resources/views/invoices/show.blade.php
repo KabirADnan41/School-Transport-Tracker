@@ -53,7 +53,9 @@
         @endif
     </div>
 
-    @if (! $isAdmin && $balance > 0)
+    @if (! $isAdmin && $balance > 0 && ! \App\Services\OnlinePaymentService::available())
+        <p class="rounded-xl bg-white p-6 text-sm text-gray-600 shadow">{{ \App\Services\Gateways\PaymentGatewayUnavailable::MESSAGE }}</p>
+    @elseif (! $isAdmin && $balance > 0)
         @php
             $sandbox = config('transport.billing.gateway.driver') === 'sandbox';
             $field = 'mt-1 w-full rounded-lg border border-gray-300 px-3 py-2';

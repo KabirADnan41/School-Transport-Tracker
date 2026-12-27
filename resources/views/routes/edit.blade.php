@@ -102,13 +102,13 @@
                                         @method('PUT')
                                         <div class="flex items-center gap-1.5">
                                             <span class="text-xs text-gray-400">AM:</span>
-                                            <input type="time" name="morning_scheduled_time" 
+                                            <input type="time" name="morning_scheduled_time" aria-label="Morning pickup time at {{ $routeStop->stop?->name }}"
                                                 value="{{ old('morning_scheduled_time', $routeStop->morning_scheduled_time ? substr($routeStop->morning_scheduled_time, 0, 5) : '') }}"
                                                 class="rounded border border-gray-300 px-2 py-1 text-xs">
                                         </div>
                                         <div class="flex items-center gap-1.5">
                                             <span class="text-xs text-gray-400">PM:</span>
-                                            <input type="time" name="afternoon_scheduled_time" 
+                                            <input type="time" name="afternoon_scheduled_time" aria-label="Afternoon dropoff time at {{ $routeStop->stop?->name }}"
                                                 value="{{ old('afternoon_scheduled_time', $routeStop->afternoon_scheduled_time ? substr($routeStop->afternoon_scheduled_time, 0, 5) : '') }}"
                                                 class="rounded border border-gray-300 px-2 py-1 text-xs">
                                         </div>

@@ -32,7 +32,7 @@
             <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm {{ $tone }}">
                 <p><span aria-hidden="true">💳</span> {{ $text }}</p>
                 @unless (request()->routeIs('invoices.show') && request()->route('invoice')?->is($due))
-                    <a href="{{ route('invoices.show', $due) }}" class="rounded-lg bg-gray-900 px-3 py-1.5 font-semibold text-amber-300 hover:bg-gray-800">Pay now</a>
+                    <a href="{{ route('invoices.show', $due) }}" class="rounded-lg bg-gray-900 px-3 py-1.5 font-semibold text-amber-300 hover:bg-gray-800">{{ \App\Services\OnlinePaymentService::available() ? 'Pay now' : 'View invoice' }}</a>
                 @endunless
             </div>
         @endforeach

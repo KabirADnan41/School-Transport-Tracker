@@ -617,3 +617,15 @@ Not verified / limitations
 - Verified on private MySQL 8.0.46: 333 tests / 1955 assertions; migrate, rollback and re-apply of the new migrations; Gitleaks clean on main..HEAD; no composer/package/env change.
 - Browser (Brave): new workflows 12/12; F5 31/31, cross-feature 14/14, F1-F4 chain 11/11, F4 seats 3/3; F6 24/25 — the one miss is the script's hard-coded past date (the seeded unfit bus is dated relative to today, so it is still fit on that date).
 - Deploy while no trip is in progress (running trips take their roster late).
+
+## 2026-12-28 — Review hardening R1, R3, R4, R5, R13, R14 (branch fix/project-wide-fable-review, base 1fe0a3d)
+
+**Changes** (all findings confirmed in code and by a failing test first)
+- R1 `EnsureAccountActive` on the authenticated route group: a deactivated user/provider is logged out (JSON: 401). `User::$attributes` mirrors the `is_active` column default.
+- R3 `DatabaseSeeder`: `DEMO_PASSWORD` (via `config/transport.php`), default `password` outside production, refused in production without it, set only on create.
+- R4 `LoginController`: throttle key uses the normalised identifier.
+- R5 `PaymentGatewayUnavailable` + `OnlinePaymentService::available()`: form hidden with a message, POST redirects with an error, dues banner says "View invoice".
+- R13 `Trip::scopeVisibleTo` ignores a guardian's inactive students (suspended still see trips); `driver/live` escapes stop names before Leaflet.
+- R14 stop used by past trips cannot be deleted; `trips.checklist` limited to index/store; AM/PM inputs have `aria-label`; `failure_reason` cut to fit VARCHAR(255), keeping the refund reference.
+
+**Verification**: `tests/Feature/HardeningTest.php` (10, red then green); full SQLite suite 343 tests, 2006 assertions, 1 skipped, 0 failures. Not run: MySQL, browser, independent §27 review (not allowed to this agent).
