@@ -630,3 +630,5 @@ Not verified / limitations
 - **Validated** (Windows 11, PHP 8.3.36, clean local clone of this branch): `composer install` from the lockfile; `.env` copy, `key:generate`, SQLite file, `migrate`, `db:seed`, `trips:generate`, `schedule:list`, `serve`; `GET /login` 200; admin, dispatcher, driver, attendant and guardian sign in to `/dashboard`; `php artisan test` on SQLite: 332 passed, 1 skipped, 1951 assertions. No setup step needed a fix.
 - **Not validated:** MySQL setup and MySQL test run (figures are quoted, not re-run), Linux/macOS commands, cloning from GitHub, `schedule:work`/cron, production deployment notes, browser rendering. No independent review (documentation only).
 - **Open (team):** contribution statements and the "can explain" column in the AI disclosure table.
+
+### README review (Sonnet xhigh): PASS WITH SUGGESTIONS; all seven applied (2026-12-28)

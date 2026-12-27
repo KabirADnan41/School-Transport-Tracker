@@ -42,7 +42,7 @@ Browser -> routes/web.php -> middleware (auth, role) -> Controller -> Service ->
 | Role | Main tasks |
 |---|---|
 | Provider admin (`admin`) | Transport setup, trips, alerts, guardian links, pickup approval, fees, payments, notices. No boarding, handover, incident, absence or route change screens |
-| Dispatcher (`dispatcher`) | Routes, vehicles, staff, students, trips, alerts, incidents, route change decisions, notices, view absences, correct boarding marks (and mark boarding when a trip has no working attendant) |
+| Dispatcher (`dispatcher`) | Routes, vehicles, staff, students, trips, alerts, incidents, route change decisions, notices, view absences, record final handovers, correct boarding marks (and mark boarding when a trip has no working attendant) |
 | Driver (`driver`) | Pre-trip checklist, run the trip, share location, mark stop arrivals, report incidents |
 | Attendant (`attendant`) | Mark boarding, hand children over, report incidents |
 | Guardian (`guardian`) | Track the bus, report absences, request route changes, nominate pickup persons, pay fees, read notices |
@@ -177,7 +177,7 @@ On Windows, if route lines are not drawn along roads because PHP has no CA certi
 | Attendant | `attendant@example.com`, `attendant2@example.com` |
 | Guardian | `guardian@example.com`, `guardian2@example.com` |
 
-The seeder also creates the provider "Sunrise School Transport" with routes, stops, vehicles (one with an expired certificate, on purpose), assignments, students and last month's invoices. Running it again resets the demo passwords.
+The seeder also creates the provider "Sunrise School Transport" with routes, stops, vehicles (one with an expired certificate, on purpose), assignments, students and last month's invoices. Running it again resets the demo passwords. Running the seeder again also resets demo passwords, route fees, stop times, vehicles and crew assignments.
 
 ## Scheduler and Background Services
 
@@ -204,6 +204,8 @@ On Windows, use a Task Scheduler task that runs `php artisan schedule:run` every
 No queue worker and no Reverb server are needed: the application queues no jobs and broadcasts no events. `composer run dev` and `composer run setup` come from the Laravel skeleton and expect Node.js (and, for `dev`, tools that may not work on Windows); you do not need them.
 
 ## Running Tests
+
+If you have cached configuration, run `php artisan config:clear` first, or the tests could use (and wipe) your configured database.
 
 By default the tests use an in-memory SQLite database (`phpunit.xml`), so `pdo_sqlite` is required. No server has to be running.
 
@@ -250,6 +252,7 @@ Make sure `DB_URL` is not set in your shell, as it would override these values.
 - Make `storage/` and `bootstrap/cache/` writable by the web server user.
 - Pickup and incident photos are stored privately in `storage/app/private` and served only after an access check. Do not expose that folder, and include it in backups. `php artisan storage:link` is not needed for them.
 - Add the scheduler cron entry above.
+- Deploy while no trip is in progress: a trip that is already running takes its roster late.
 - **Online payments are not ready for production.** The sandbox gateway moves no money and is refused when `APP_ENV=production`. A real gateway must implement `App\Services\Gateways\PaymentGateway`.
 - The application depends on outside services: the Tailwind and cdnjs CDNs, OpenStreetMap tiles, the public OSRM demo server (`TRANSPORT_ROUTING_URL` can point to your own) and public Overpass servers. Check their usage policies before real use.
 
@@ -258,11 +261,11 @@ Make sure `DB_URL` is not set in your shell, as it would override these values.
 - F14 (daily handover PIN, lock-out after wrong entries) is not implemented.
 - There is no sign-up or provider onboarding screen, and no screen that creates admin or guardian accounts. Outside the demo data these must be created directly, for example by a developer.
 - Notifications are in-app only: no SMS, email or push.
-- Not built from the SRS overview: trip replay, route deviation and overspeed alerts, moving a trip to another vehicle after a breakdown, progressive web app support and ETA prediction.
+- Not built from the SRS overview: trip replay, route deviation and overspeed alerts, moving a trip to another vehicle after a breakdown, progressive web app support and ETA prediction. The SRS R8 item "review operational performance" is also not built.
 - F10's default delay threshold is 10 minutes, not the 15 in the SRS (`TRANSPORT_DELAY_ALERT_MINUTES`).
 - A multi-day absence cannot be shortened after the first day's cut-off.
 - A child who is suspended when a trip starts is not on its head-count roster and cannot be recorded, even if they board.
-- If the assigned attendant does not show up but is still active in the system, the dispatcher cannot mark in their place, so the trip cannot be closed.
+- If the assigned attendant does not show up but is still active in the system, the dispatcher cannot mark in their place, so the trip cannot be closed. Marking the absent attendant inactive lets the dispatcher mark instead.
 - Enrolling or moving a student directly does not reserve seats already promised to approved route changes; such a change is then blocked when it falls due.
 - The pages use the Tailwind CDN build, which Tailwind does not recommend for production.
 - MySQL row locking and browser behaviour have only been partly verified; see `log.md`.
@@ -296,4 +299,5 @@ Based on commit authors in git history. AI use that is not visible there must be
 | F11, F12, F13, F19, F20 | Claude Code | Implementation, review fixes and tests | TODO |
 | Code review and verification | Claude Code | Reviews and test runs recorded in `log.md` | TODO |
 | This README | Claude Code | Drafted from the repository and SRS | TODO |
+| F1, F4, F15 safety fixes | Claude Code | Stop-removal, student-deletion and handover safety fixes, and one test fix | TODO |
 | Other features | TODO | TODO (team to disclose) | TODO |
