@@ -211,7 +211,7 @@ class DelayCauseAnalyzer
     {
         Incident::query()
             ->where('trip_id', $trip->id)
-            ->where('status', Incident::STATUS_OPEN)
+            ->whereIn('status', [Incident::STATUS_OPEN, Incident::STATUS_IN_PROGRESS])
             ->get()
             ->each(fn (Incident $incident) => $this->add('incident', 'Incident reported on this trip',
                 Str::headline($incident->category).': '.Str::limit($incident->description, 100), 'high'));
