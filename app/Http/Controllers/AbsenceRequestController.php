@@ -7,6 +7,7 @@ use App\Models\Guardian;
 use App\Models\User;
 use App\Services\AbsenceService;
 use DomainException;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -86,7 +87,7 @@ class AbsenceRequestController extends Controller
         return $guardian;
     }
 
-    private function children(Guardian $guardian)
+    private function children(Guardian $guardian): BelongsToMany
     {
         return $guardian->students()->where('students.provider_id', $guardian->provider_id);
     }

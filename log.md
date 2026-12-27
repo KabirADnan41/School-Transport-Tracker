@@ -413,7 +413,7 @@ No migration: `absence_requests` already exists. No dependency changes.
 ### Verification
 
 - `AbsenceRequestTest`: 14 tests, 107 assertions, green (SQLite); seen failing before the implementation.
-- `UnattendedDropTest`: 6 of 7 pass; `test_role_authorization_and_tenant_isolation` fails because a flash message from an earlier request in the test contains the child's name.
+- `UnattendedDropTest`: 6 of 7 pass; `test_role_authorization_and_tenant_isolation` fails because a flash message from an earlier request in the test contains the child's name; it fails the same way with the handover controller, view and routes restored to `8f0fba0`.
 - Not run: full suite, MySQL (so the row lock is untested under concurrency), browser.
 
 ### Limitations
