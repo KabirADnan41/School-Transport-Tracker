@@ -69,7 +69,7 @@
                                             <button type="submit" name="status" value="{{ $value }}"
                                                     @disabled($value === $mark)
                                                     @if ($marked || $value !== BoardingEvent::BOARDING_BOARDED)
-                                                        onclick="return confirm({{ Js::from(($marked ? 'Change' : 'Mark')." {$student->name} to {$label}? The guardian will be notified.") }})"
+                                                        onclick="return confirm({{ Js::from("Mark {$student->name} as {$label}? The guardian will be notified.") }})"
                                                     @endif
                                                     class="min-h-11 rounded-lg border border-gray-300 px-4 py-2 text-sm font-semibold hover:bg-gray-100 disabled:bg-gray-900 disabled:text-white">
                                                 {{ $label }}
