@@ -9,12 +9,14 @@ use App\Models\StaffAssignment;
 use App\Models\Student;
 use App\Models\Trip;
 use App\Models\TripStop;
+use App\Models\User;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use DomainException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class TripService
 {
@@ -96,6 +98,11 @@ class TripService
                 continue;
             }
 
+            if (! $assignment->attendant?->is_active || ! $assignment->attendant->hasRole(User::ROLE_ATTENDANT)) {
+                $result['skipped'][] = "{$label}: no working attendant is assigned.";
+                continue;
+            }
+
             if ($assignment->route->routeStops->isEmpty()) {
                 $result['skipped'][] = "{$label}: the route has no stops.";
                 continue;
@@ -156,6 +163,7 @@ class TripService
                 ! $locked->trip_date->isSameDay($at) => "This trip is dated {$locked->trip_date->format('j M Y')}; it can only start on its own date.",
                 ! $locked->vehicle->isFitnessValid($at) => "Vehicle {$locked->vehicle->registration_number} cannot run: it is not active or its fitness certificate has expired.",
                 ! $locked->canStart($at) => 'The pre-trip checklist must pass today before this trip can start.',
+                ! $locked->hasAttendant() => 'This trip has no working attendant. A dispatcher must assign one before it can start.',
                 default => null,
             };
 
@@ -168,6 +176,46 @@ class TripService
         });
 
         $trip->refresh();
+    }
+
+    /**
+     * Put a replacement attendant on a scheduled or running trip that has no working one (F3).
+     * Releases no one: handover still goes through F14.
+     */
+    public function assignReplacementAttendant(Trip $trip, int $attendantId): User
+    {
+        return DB::transaction(function () use ($trip, $attendantId) {
+            $locked = Trip::query()->lockForUpdate()->findOrFail($trip->id);
+            // Locked so one person cannot be put on two trips at once.
+            $attendant = User::query()
+                ->where('provider_id', $locked->provider_id)
+                ->where('role', User::ROLE_ATTENDANT)
+                ->where('is_active', true)
+                ->lockForUpdate()
+                ->find($attendantId);
+            $open = [Trip::STATUS_SCHEDULED, Trip::STATUS_IN_PROGRESS];
+
+            $problem = match (true) {
+                ! in_array($locked->status, $open, true) => 'This trip is already over.',
+                $locked->hasAttendant() => 'This trip already has a working attendant.',
+                $attendant === null => 'Choose an active attendant.',
+                Trip::query()
+                    ->where('attendant_id', $attendant->id)
+                    ->whereDate('trip_date', $locked->trip_date->toDateString())
+                    ->where('shift', $locked->shift)
+                    ->whereIn('status', $open)
+                    ->exists() => "{$attendant->name} is already on another trip in this shift.",
+                default => null,
+            };
+
+            if ($problem !== null) {
+                throw ValidationException::withMessages(['attendant_id' => $problem]);
+            }
+
+            $locked->update(['attendant_id' => $attendant->id]);
+
+            return $attendant;
+        });
     }
 
     /**

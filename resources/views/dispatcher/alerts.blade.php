@@ -3,7 +3,7 @@
 @php
     $severityTone = ['minor' => 'amber', 'major' => 'orange', 'critical' => 'red'];
     $statusTone = ['open' => 'red', 'acknowledged' => 'amber', 'resolved' => 'green'];
-    $typeLabel = ['delay' => 'Delay', 'late_start' => 'Late start', 'vehicle_unfit' => 'Vehicle unfit', 'unattended_drop' => 'Unattended drop', 'headcount_mismatch' => 'Missing child', 'checklist' => 'Checklist'];
+    $typeLabel = ['delay' => 'Delay', 'late_start' => 'Late start', 'vehicle_unfit' => 'Vehicle unfit', 'unattended_drop' => 'Unattended drop', 'headcount_mismatch' => 'Missing child', 'pin_lock' => 'Handover locked', 'checklist' => 'Checklist'];
 @endphp
 
 @section('content')

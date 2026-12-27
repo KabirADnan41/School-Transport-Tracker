@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\AbsenceRequest;
 use App\Models\Alert;
+use App\Models\AuthorizedPickup;
 use App\Models\BoardingEvent;
 use App\Models\Guardian;
 use App\Models\Notification;
@@ -416,9 +417,15 @@ class ReconciliationTest extends TestCase
             ->assertSee(route('handover.verify', $bina))
             ->assertSee("confirm('Record that Arif Ahmed has left the van?')", false);
 
-        // Opening the page records nothing, and an empty form is refused.
+        // The morning form is F14's school drop-off: no guardian PIN exists at the school gate.
+        $this->actingAs($this->attendant)->get(route('trips.arrival', $this->trip))
+            ->assertSee('name="school_drop" value="1"', false);
+        $this->actingAs($this->dispatcher)->get(route('trips.arrival', $this->trip))
+            ->assertDontSee('name="school_drop"', false);
+
+        // Opening the page records nothing, and a form without a note is refused.
         $this->assertNull($arif->fresh()->dropped_off_at);
-        $this->actingAs($this->attendant)->post(route('handover.verify', $arif), [])->assertSessionHasErrors('handover_note');
+        $this->actingAs($this->attendant)->post(route('handover.verify', $arif), ['school_drop' => 1])->assertSessionHasErrors('handover_note');
 
         $this->handOver($arif);
         $this->assertNull($bina->fresh()->dropped_off_at);
@@ -541,7 +548,19 @@ class ReconciliationTest extends TestCase
 
         $event = BoardingEvent::where('student_id', $this->arif->id)->sole();
         $this->assertNull($event->attendant_id);
-        $this->actingAs($this->dispatcher)->post(route('handover.verify', $event), ['handover_note' => 'At the gate'])->assertSessionHas('status');
+        // F14: a note alone releases no one, even after dispatch itself marks no one at stop.
+        $this->actingAs($this->dispatcher)->post(route('handover.verify', $event), ['handover_note' => 'At the gate'])->assertSessionHasErrors('pin');
+        $this->assertNull($event->fresh()->dropped_off_at);
+        $this->actingAs($this->dispatcher)->post(route('handover.unattended', $event))->assertSessionHas('status');
+        $this->actingAs($this->dispatcher)->post(route('handover.verify', $event), ['handover_note' => 'At the gate'])->assertSessionHasErrors('pin');
+        // The way out is a replacement attendant, who releases under the normal F14 rules.
+        $replacement = $this->makeUser(User::ROLE_ATTENDANT, 'Replacement');
+        $this->actingAs($this->dispatcher)->post(route('trips.attendant', $this->trip), ['attendant_id' => $replacement->id])->assertSessionHas('status');
+        $pickup = AuthorizedPickup::create([
+            'guardian_id' => $this->arifGuardian->id, 'student_id' => $this->arif->id, 'name' => 'Rina Rahman',
+            'relation' => 'aunt', 'phone' => '01700000000', 'approval_status' => AuthorizedPickup::STATUS_APPROVED,
+        ]);
+        $this->actingAs($replacement)->post(route('handover.verify', $event), ['authorized_pickup_id' => $pickup->id])->assertSessionHas('status');
         $this->endTrip()->assertSessionHas('status', 'Trip completed.');
     }
 
@@ -608,10 +627,18 @@ class ReconciliationTest extends TestCase
         return $this->actingAs($this->dispatcher)->post(route('trips.complete', $this->trip));
     }
 
+    /** F14: a morning drop-off is a school drop-off; in the afternoon an approved person collects. */
     private function handOver(BoardingEvent $event): void
     {
+        $how = $this->trip->shift === Trip::SHIFT_MORNING
+            ? ['school_drop' => 1]
+            : ['authorized_pickup_id' => AuthorizedPickup::firstOrCreate(
+                ['guardian_id' => $this->arifGuardian->id, 'student_id' => $event->student_id],
+                ['name' => 'Rina Rahman', 'relation' => 'aunt', 'phone' => '01700000000', 'approval_status' => AuthorizedPickup::STATUS_APPROVED],
+            )->id];
+
         $this->actingAs($this->attendant)
-            ->post(route('handover.verify', $event), ['handover_note' => 'Received at the gate'])
+            ->post(route('handover.verify', $event), $how + ['handover_note' => 'Received at the gate'])
             ->assertSessionHas('status');
     }
 

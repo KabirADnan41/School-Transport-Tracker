@@ -15,6 +15,10 @@ class Alert extends Model
     public const TYPE_VEHICLE_UNFIT = 'vehicle_unfit';
     public const TYPE_UNATTENDED_DROP = 'unattended_drop';
     public const TYPE_HEADCOUNT_MISMATCH = 'headcount_mismatch';
+    public const TYPE_PIN_LOCK = 'pin_lock';
+
+    /** The only types guardians may see: the others can name another family's child. */
+    public const DELAY_TYPES = [self::TYPE_DELAY, self::TYPE_LATE_START];
 
     public const SEVERITY_MINOR = 'minor';
     public const SEVERITY_MAJOR = 'major';
