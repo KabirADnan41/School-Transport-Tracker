@@ -31,7 +31,7 @@ class LoginController extends Controller
 
         // Staff and guardians may sign in with either their email or their phone number.
         $field = filter_var($credentials['login'], FILTER_VALIDATE_EMAIL) ? 'email' : 'phone';
-        $identifier = $field === 'phone' ? $this->normalizePhone($credentials['login']) : $credentials['login'];
+        $identifier = $field === 'phone' ? (string) $this->normalizePhone($credentials['login']) : $credentials['login']; // never null: that would match accounts with no phone
 
         // Keyed on what is looked up, so re-spelling a phone number does not buy more tries.
         $throttleKey = Str::lower((string) $identifier).'|'.$request->ip();

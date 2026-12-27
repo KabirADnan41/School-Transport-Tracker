@@ -29,6 +29,17 @@ class HardeningTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_punctuation_only_login_cannot_match_an_account_without_a_phone(): void
+    {
+        $provider = \App\Models\Provider::create(['name' => 'P', 'type' => 'school', 'is_active' => true]);
+        \App\Models\User::create(['provider_id' => $provider->id, 'name' => 'No Phone', 'email' => 'nophone@example.test', 'password' => 'secret-pass', 'role' => 'driver']);
+
+        foreach (['-', '()'] as $login) {
+            $this->post(route('login.store'), ['login' => $login, 'password' => 'secret-pass'])->assertSessionHasErrors('login');
+        }
+        $this->assertGuest();
+    }
+
     protected function setUp(): void
     {
         parent::setUp();

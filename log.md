@@ -645,3 +645,7 @@ Not verified / limitations
 **Verification**: new `DomainHardeningTest` 10 tests (all failed first); full SQLite suite 343 tests, 2005 assertions, 1 skipped. No existing test changed. Not run: MySQL (locks untested), browser, independent §27 review.
 
 **Deploy**: run the migration.
+
+## 2026-12-28 — Second project review (Sonnet xhigh): CHANGES REQUIRED; blank-phone login fixed
+- A login of only punctuation normalised to null and could match an account without a phone (introduced by the throttle change, never published). Fixed with a test. Added DEMO_PASSWORD to .env.example.
+- Deferred: assignment changes do not update already generated trips; rare deadlock between two concurrent fleet edits; Start button shown when start is refused.
