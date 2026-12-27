@@ -4,7 +4,7 @@
 
 School Transport Tracker is a web application that helps schools and school-van operators run daily school trips safely. A provider (a school or an operator) manages routes, stops, vehicles, staff and students; drivers and attendants run each trip; guardians follow their own children and pay transport fees. Each provider's data is kept separate from every other provider's.
 
-Release reference: commit `TODO-COMMIT-SHA`, test result `TODO-TEST-COUNT`.
+Release reference: commit `1fe0a3d`; 333 tests, 1955 assertions, passing on MySQL 8.0.46.
 
 ## Technology Stack
 
@@ -42,7 +42,7 @@ Browser -> routes/web.php -> middleware (auth, role) -> Controller -> Service ->
 | Role | Main tasks |
 |---|---|
 | Provider admin (`admin`) | Transport setup, trips, alerts, guardian links, pickup approval, fees, payments, notices. No boarding, handover, incident, absence or route change screens |
-| Dispatcher (`dispatcher`) | Routes, vehicles, staff, students, trips, alerts, incidents, route change decisions, notices |
+| Dispatcher (`dispatcher`) | Routes, vehicles, staff, students, trips, alerts, incidents, route change decisions, notices, view absences, correct boarding marks (and mark boarding when a trip has no working attendant) |
 | Driver (`driver`) | Pre-trip checklist, run the trip, share location, mark stop arrivals, report incidents |
 | Attendant (`attendant`) | Mark boarding, hand children over, report incidents |
 | Guardian (`guardian`) | Track the bus, report absences, request route changes, nominate pickup persons, pay fees, read notices |
@@ -212,7 +212,7 @@ php artisan test
 php artisan test --filter=BoardingAttendanceTest
 ```
 
-Latest result: `TODO-TEST-COUNT` at commit `TODO-COMMIT-SHA`.
+Latest recorded result: 333 tests, 1955 assertions, on MySQL 8.0.46 at commit `1fe0a3d`.
 
 ### Testing against MySQL
 
@@ -261,7 +261,8 @@ Make sure `DB_URL` is not set in your shell, as it would override these values.
 - Not built from the SRS overview: trip replay, route deviation and overspeed alerts, moving a trip to another vehicle after a breakdown, progressive web app support and ETA prediction.
 - F10's default delay threshold is 10 minutes, not the 15 in the SRS (`TRANSPORT_DELAY_ALERT_MINUTES`).
 - A multi-day absence cannot be shortened after the first day's cut-off.
-- A route student with no stop, or with a stop that is not on the trip, is not on that trip's head-count roster.
+- A child who is suspended when a trip starts is not on its head-count roster and cannot be recorded, even if they board.
+- If the assigned attendant does not show up but is still active in the system, the dispatcher cannot mark in their place, so the trip cannot be closed.
 - Enrolling or moving a student directly does not reserve seats already promised to approved route changes; such a change is then blocked when it falls due.
 - The pages use the Tailwind CDN build, which Tailwind does not recommend for production.
 - MySQL row locking and browser behaviour have only been partly verified; see `log.md`.
