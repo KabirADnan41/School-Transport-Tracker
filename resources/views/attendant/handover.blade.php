@@ -111,6 +111,17 @@
                         @include('attendant.partials.school-drop-button', ['event' => $case])
                     </div>
                 </form>
+
+                @if ($isAttendant && $case->unattendedMarkedBy?->role === \App\Models\User::ROLE_DISPATCHER)
+                    <form method="POST" action="{{ route('handover.unattended', $case) }}" class="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-gray-100 pt-3"
+                          onsubmit="return confirm(@js('Confirm that no one is at the stop for '.$case->student->name.'?'))">
+                        @csrf
+                        <p class="text-xs text-gray-600">Dispatch marked this before you were assigned. Confirm it if no one is at the stop.</p>
+                        <button type="submit" class="rounded-lg border border-red-300 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50">
+                            Confirm no one at stop
+                        </button>
+                    </form>
+                @endif
             </article>
         @empty
             <div class="rounded-xl border border-dashed border-gray-300 bg-white p-6 text-center text-sm text-gray-600">

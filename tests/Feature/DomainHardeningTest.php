@@ -128,7 +128,12 @@ class DomainHardeningTest extends TestCase
     {
         $this->student('One');
         $this->approvedChange($this->student('Mover', ['route_id' => null, 'stop_id' => null]));
-        $form = fn (Vehicle $bus) => ['route_id' => $this->route->id, 'vehicle_id' => $bus->id, 'driver_id' => $this->driver->id, 'shift' => 'morning', 'is_active' => 1];
+        $attendant = User::create(['provider_id' => $this->route->provider_id, 'name' => 'Amy', 'email' => 'amy@test.example', 'password' => 'password', 'role' => User::ROLE_ATTENDANT, 'is_active' => true]);
+        $form = fn (Vehicle $bus) => ['route_id' => $this->route->id, 'vehicle_id' => $bus->id, 'driver_id' => $this->driver->id, 'attendant_id' => $attendant->id, 'shift' => 'morning', 'is_active' => 1];
+
+        // SRS F3: one driver and one attendant.
+        $this->actingAs($this->admin)->post(route('assignments.store'), ['attendant_id' => null] + $form($this->vehicle))->assertSessionHasErrors('attendant_id');
+        $this->assertSame(0, StaffAssignment::count());
 
         $this->actingAs($this->admin)->post(route('assignments.store'), $form($this->bus(1)))->assertSessionHasErrors('assignment');
         $this->assertSame(0, StaffAssignment::count());

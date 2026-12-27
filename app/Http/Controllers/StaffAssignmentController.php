@@ -123,7 +123,7 @@ class StaffAssignmentController extends Controller
             'route_id' => ['required', 'integer', $ownedBy('routes')],
             'vehicle_id' => ['required', 'integer', $ownedBy('vehicles')],
             'driver_id' => ['required', 'integer', $ownedBy('users', User::ROLE_DRIVER)],
-            'attendant_id' => ['nullable', 'integer', $ownedBy('users', User::ROLE_ATTENDANT)],
+            'attendant_id' => ['required', 'integer', $ownedBy('users', User::ROLE_ATTENDANT)],
             'shift' => ['required', Rule::in(config('transport.shifts'))],
         ]);
 
