@@ -663,3 +663,104 @@ Not verified / limitations
 - **Open (team):** contribution statements and the "can explain" column in the AI disclosure table.
 
 ### README review (Sonnet xhigh): PASS WITH SUGGESTIONS; all seven applied (2026-12-28)
+
+## 2026-12-28 - F14 verified handover on top of hardening · branch `feature/f14-verified-handover` (local only, base `bc272d5`)
+
+**Ported** F14 as reviewed on `integration/full-project-final-verification` (`9857fc5`): guardian daily PIN or approved pickup person, three-try lock with dispatcher alert, pickup photo for the carrying attendant only, delay-only trip alerts for guardians, morning school drop-off. README untouched.
+
+**Owner-approved interpretation - school drop-off without a PIN.** The SRS defines no school arrival. A release without PIN or pickup is allowed only on a morning trip that is in progress with every stop reached, for a child marked boarded, recorded by the trip's assigned attendant with a note; the user and time are stored (`handover_recorded_by`, `dropped_off_at`, method `school`). Never for afternoon or roadside release; refused while PIN-locked.
+
+**Added**
+- Missing attendant. Cause: `staff_assignments.attendant_id` is nullable and neither generation nor start checked it. Both now require an active attendant (F3). A dispatcher can put a replacement (same provider, active, free in that shift) on a scheduled or running trip that has none (`trips.attendant`); it changes no handover.
+- Dispatch can no longer close with only a note a case dispatch itself marked "no one at stop" (that was a note-only release on attendant-less trips). The note override for attendant-marked F15 cases is unchanged.
+- Clearing a PIN lock needs a reason; `pin_lock_clearances` (migration `2026_12_31_000001`, with `down`) records provider, child, lock trip, dispatcher, time, reason. No PIN is stored. That dispatcher can then not be deleted, only made inactive.
+- Guardians get one in-app notification (F20) for every release, not only for unattended cases; dispatchers as before.
+
+**Changed expectations**: trip-generation fixtures now include attendants; the attendant-less reconciliation test now resolves through a replacement attendant.
+
+**Limitations**: the staff assignment form still allows an empty attendant (trip generation skips it and says why). Clearance records have no screen. A dispatcher typing a PIN into the free-text reason is not detected.
+
+**Verification**: full SQLite suite (counts in the commit message). Not run: MySQL, browser, independent review.
+## 2026-12-28 — F10 delay alert threshold, branch `fix/delay-alert-threshold`, base `bc272d5`
+- **Changed:** alert only when more than 15 minutes late (was 10 or more): `config/transport.php` default, `TripStop::isDelayed`, `TripService::detectOverdueStops`, `DelayCauseAnalyzer` (recurring, segment confidence), `trips/index` and `trips/show` badges.
+- **Cause analysis:** "carried over" no longer requires the earlier stop to be above the threshold (an alert at 16+ with under 5 min lost means at least 12 carried); otherwise 14→16 would report no cause.
+- **Unchanged:** severity tiers (major 20+, critical 30+), one alert per stop, re-notify only on escalation.
+- **Limitation:** delay is in whole minutes, so 15 min 59 s counts as 15. An env override of `TRANSPORT_DELAY_ALERT_MINUTES` still wins.
+- **Tests:** added 14/15/16 (arrival and overdue check) and duplicate prevention; moved existing 11–15 min fixtures to 16+ in `TripSchedulingTest` and `LiveTrackingTest`. SQLite only. No browser, MySQL or independent review.
+## 2026-12-28 — F5: admin creates guardian accounts, branch `feature/guardian-accounts` (base `bc272d5`)
+- **Gap:** no screen created guardian accounts (`guardians/create` was an unrouted stub).
+- **Changed:** `GuardianController::create/store`, routes `guardians.create/store` (role:admin), `guardians/create.blade.php`, "Add guardian" button on the list, `tests/Feature/GuardianAccountTest.php`.
+- **Behaviour:** email and/or phone (same normalisation and uniqueness as staff and sign-in), password min 8, role and provider set server-side, User + Guardian in one transaction, then the existing link-children page.
+- **Limits:** no guardian edit, password reset or deactivate screen. Two simultaneous identical submits hit the database unique index (error page), as with staff accounts.
+- **Verification:** new tests failed first, then 6 passed; full SQLite suite 360 tests, 2111 assertions, 1 skipped. Not run: MySQL, browser, independent §27 review (no sub-agents for this task).
+
+## 2026-12-28 - F14 follow-ups · branch `feature/f14-verified-handover` (local only, base `06f324e`)
+
+**Changes**
+- `HandoverService::markUnattended`: a case dispatch marked on an attendant-less trip can be re-marked by the attendant assigned since (button "Confirm no one at stop"). Marker and time move to the attendant, so the existing dispatcher-note closure applies. No new release path, alert or notification; dispatch and the attendant still cannot close with a note before that.
+- Staff assignment form and validation now require an attendant (SRS F3).
+- `TripService::generateDailyTrips`: a crew skipped for a missing or inactive attendant sends one `crew_missing` notification to the provider's dispatchers per route, shift and date.
+- `clearLock` transaction retries up to 3 times.
+
+**Limitations**: the re-mark replaces the dispatcher as recorded marker (their note is kept unless a new one is typed; the original alert keeps its text). Notification de-duplication is by title and not guarded against two generation runs at the same instant.
+
+**Verification**: new tests failed first; full SQLite suite 376 tests, 2301 assertions, 1 skipped, 0 failures. Not run: MySQL, browser, independent review (sub-agents not allowed for this task).
+
+### Re-review of the crew fixes (Sonnet xhigh): PASS WITH SUGGESTIONS; three low items fixed (2026-12-28)
+- Staff who marked or released a child cannot be deleted; final handover retries on deadlock; message no longer claims a new alert was sent.
+
+## 2026-12-28: F14/F15 no note-only release, daily PIN attempt count (feature/final-project-completion)
+
+**Changes**
+- `HandoverService`: removed the dispatcher note-only release (and the attendant "Confirm no one at stop" re-mark that existed only to enable it). Release needs the guardian PIN, an approved pickup person, or the unchanged morning school drop-off.
+- New `handover.note` route (dispatcher) and `handover_case_notes` table: author, time, note; never changes the child's record. Shown to dispatch only, not sent to guardians.
+- `alerts.resolve` refuses (and the button is hidden for) an unattended-drop alert while its case is open; acknowledge still works.
+- `guardians.pin_attempts_on`: wrong-PIN count restarts each Asia/Dhaka day; a lock persists until cleared.
+- Guardians are now told once of a PIN lock and once of its clearance.
+- `StaffController`: note authors cannot be deleted.
+
+**Tests changed because the old expectation was wrong**
+- `VerifiedHandoverTest`: `..._but_allows_a_dispatcher_note` and `..._re_marks_a_dispatch_marked_case_...` replaced.
+- `UnattendedDropTest`: `test_case_remains_open_even_after_trip_completes...` now releases by approved pickup; `test_handover_requires_approved_pickup_or_note...` expects the error on `pin`.
+
+**Verification:** full SQLite suite 395 tests, 2418 assertions, 1 skipped, passing. Not run: MySQL, browser, independent review.
+
+**Limitations**
+- Existing databases need `php artisan migrate`. Old rows with method `dispatcher` keep their "Dispatcher override" label.
+- Not changed: dispatch can still correct a boarded, not-yet-handed-over child (even PIN-locked) to absent/no-show (F11), which lets the trip close.
+- Replacement attendant assignment still does not record who assigned or why.
+
+## 2026-12-28: close the dispatcher off-van correction gap (feature/final-project-completion)
+
+**Changes**
+- `HandoverService::markAttendance`: dispatch cannot take a boarded child off the van (absent / no-show) while a guardian is PIN-locked or the child has an unresolved pin-lock or unattended alert (on any trip). Otherwise a written reason is required and stored as a `HandoverCaseNote` (user, time). Existing guardian and dispatcher notifications unchanged.
+- `attendant/stop.blade.php`: reason field (aria-label, inline error) on the dispatcher's correction control only. Attendant behaviour unchanged.
+- Replacement attendant assignment now writes a case note with user, time and optional reason (new field on the trip page).
+- Migration `2026_12_31_000004`: `handover_case_notes.boarding_event_id` nullable, new nullable `trip_id`.
+
+**Tests updated for the new expectation**
+- `BoardingAttendanceTest`: the `mark()` helper sends a reason when the user is the dispatcher; two tests added.
+- `ReconciliationTest::test_dispatch_can_take_an_off_stop_child_off_the_van` sends a reason.
+- `VerifiedHandoverTest::test_dispatch_assigns_a_replacement_attendant_without_releasing_anyone` also checks the note.
+
+**Verification:** new tests failed first; full SQLite suite 397 tests, 2454 assertions, 1 skipped, passing; migration up, rollback and up again on a scratch SQLite file. Not run: MySQL, browser, independent review.
+
+**Limitations**
+- Existing databases need `php artisan migrate`.
+- Correction and replacement notes are recorded but not shown on any page (replacement notes have no screen at all).
+
+## 2026-12-28: dispatcher release limits and follow-ups (feature/final-project-completion)
+
+**Changes**
+- `HandoverController::verify`: dispatch may record a release only for an open unattended case or a trip with no working attendant, else 403; the pending-handover forms are hidden from dispatch otherwise. Attendant unchanged. A PIN sent together with a pickup person is rejected.
+- `GuardianPickupService::syncStudents`: no child can be removed from a PIN-locked guardian (guardian row locked first).
+- `Alert::heldOpenReason`: a pin_lock alert cannot be resolved by hand while the lock is on (button hidden); the unattended rule moved into the same method.
+- `NotificationService::send`: titles cut with `Str::limit` to 255 characters.
+- Demo seed: every crew has an attendant; 4 attendants and 4 drivers (one spare of each). The expired-certificate vehicle demo stays.
+
+**Tests changed because the owner's rule made the old expectation wrong** (all in `VerifiedHandoverTest`)
+- `test_a_note_alone_cannot_release_a_child`: dispatcher now 403.
+- `test_assigned_attendant_records_a_school_drop_off_on_a_morning_trip`: dispatcher now 403; the old error is still checked with no attendant on the trip.
+- `test_only_the_assigned_attendant_carrying_the_child_sees_the_pickup_photo`: dispatcher sees pickup choices only with no attendant on the trip.
+
+**Verification:** new tests failed first (except the open-case release, and the crew title limit which `TripService` already handled); full SQLite suite 404 tests, 2502 assertions, 1 skipped, passing. Not run: MySQL, browser, independent review.

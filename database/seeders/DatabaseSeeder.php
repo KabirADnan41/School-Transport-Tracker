@@ -38,6 +38,10 @@ class DatabaseSeeder extends Seeder
             ['Shirin Akter (Attendant)', 'attendant2@example.com', '01700000007', User::ROLE_ATTENDANT],
             ['Habib Sarkar (Driver)', 'driver3@example.com', '01700000008', User::ROLE_DRIVER],
             ['Farhana Islam (Guardian)', 'guardian2@example.com', '01700000009', User::ROLE_GUARDIAN],
+            // A third crew attendant, and a spare crew for replacements.
+            ['Rokeya Begum (Attendant)', 'attendant3@example.com', '01700000010', User::ROLE_ATTENDANT],
+            ['Salma Khatun (Attendant)', 'attendant4@example.com', '01700000011', User::ROLE_ATTENDANT],
+            ['Monir Hossain (Driver)', 'driver4@example.com', '01700000012', User::ROLE_DRIVER],
         ];
 
         foreach ($accounts as [$name, $email, $phone, $role]) {

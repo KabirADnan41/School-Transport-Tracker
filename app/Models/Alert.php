@@ -15,6 +15,10 @@ class Alert extends Model
     public const TYPE_VEHICLE_UNFIT = 'vehicle_unfit';
     public const TYPE_UNATTENDED_DROP = 'unattended_drop';
     public const TYPE_HEADCOUNT_MISMATCH = 'headcount_mismatch';
+    public const TYPE_PIN_LOCK = 'pin_lock';
+
+    /** The only types guardians may see: the others can name another family's child. */
+    public const DELAY_TYPES = [self::TYPE_DELAY, self::TYPE_LATE_START];
 
     public const SEVERITY_MINOR = 'minor';
     public const SEVERITY_MAJOR = 'major';
@@ -62,6 +66,17 @@ class Alert extends Model
             $delayMinutes >= config('transport.delay.critical_minutes') => self::SEVERITY_CRITICAL,
             $delayMinutes >= config('transport.delay.major_minutes') => self::SEVERITY_MAJOR,
             default => self::SEVERITY_MINOR,
+        };
+    }
+
+    /** Why this alert cannot be resolved by hand yet, or null when it can. */
+    public function heldOpenReason(): ?string
+    {
+        return match (true) {
+            // Closing either by hand would look like the matter had been settled.
+            $this->type === self::TYPE_UNATTENDED_DROP && $this->boardingEvent?->isUnattendedOpen() => 'The child has not been handed over yet. This alert closes when the handover is recorded.',
+            $this->type === self::TYPE_PIN_LOCK && $this->boardingEvent?->student->guardians->contains('pin_locked', true) => 'Handover is still locked. This alert closes when the lock is cleared on the Handover page.',
+            default => null,
         };
     }
 

@@ -43,13 +43,13 @@ return [
     | Delay alerts
     |--------------------------------------------------------------------------
     |
-    | Minutes late at which an alert is raised, and the thresholds that make
-    | it "major" or "critical".
+    | An alert is raised only when a stop is MORE THAN alert_minutes late (SRS F10);
+    | major_minutes and critical_minutes set the severity (at or above).
     |
     */
 
     'delay' => [
-        'alert_minutes' => (int) env('TRANSPORT_DELAY_ALERT_MINUTES', 10),
+        'alert_minutes' => (int) env('TRANSPORT_DELAY_ALERT_MINUTES', 15),
         'major_minutes' => 20,
         'critical_minutes' => 30,
 
@@ -130,6 +130,20 @@ return [
 
     'notices' => [
         'student_statuses' => ['active', 'suspended'],
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Verified handover
+    |--------------------------------------------------------------------------
+    |
+    | Length of the guardian's daily handover PIN. The SRS does not set one.
+    | The three-wrong-PINs lock is an SRS rule and is not configurable.
+    |
+    */
+
+    'handover' => [
+        'pin_digits' => 4,
     ],
 
     /*

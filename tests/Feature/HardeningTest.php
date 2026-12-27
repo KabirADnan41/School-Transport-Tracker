@@ -3,13 +3,16 @@
 namespace Tests\Feature;
 
 use App\Models\Invoice;
+use App\Models\Notification;
 use App\Models\PaymentAttempt;
 use App\Models\Route;
+use App\Models\StaffAssignment;
 use App\Models\Stop;
 use App\Models\Student;
 use App\Models\Trip;
 use App\Models\User;
 use App\Services\BillingService;
+use App\Services\NotificationService;
 use App\Services\Gateways\GatewayResult;
 use App\Services\Gateways\PaymentGateway;
 use App\Services\Gateways\SandboxGateway;
@@ -194,6 +197,36 @@ class HardeningTest extends TestCase
         $this->actingAs($this->user('admin@example.com'))->get(route('routes.edit', $route))
             ->assertSee('aria-label="Morning pickup time at Dhanmondi 27"', false)
             ->assertSee('aria-label="Afternoon dropoff time at Dhanmondi 27"', false);
+    }
+
+    public function test_long_names_cannot_overflow_a_notification_title(): void
+    {
+        $this->seed();
+        $user = $this->user('guardian@example.com');
+
+        app(NotificationService::class)->send([$user], 'boarding_boarded', str_repeat('ন', 300).': Boarded', 'Body');
+
+        $this->assertSame(255, mb_strlen(Notification::where('user_id', $user->id)->latest('id')->value('title')));
+    }
+
+    public function test_every_demo_crew_has_an_active_attendant_and_no_one_is_double_booked(): void
+    {
+        $this->seed();
+        $providerId = Route::where('name', 'Dhanmondi Line')->value('provider_id');
+        $active = fn (string $role) => User::where(['provider_id' => $providerId, 'role' => $role, 'is_active' => true])->pluck('id');
+        $crews = StaffAssignment::where('is_active', true)->get();
+
+        foreach ($crews as $crew) {
+            $this->assertContains($crew->attendant_id, $active(User::ROLE_ATTENDANT));
+            $this->assertContains($crew->driver_id, $active(User::ROLE_DRIVER));
+        }
+        foreach ($crews->groupBy('shift') as $shift) {
+            foreach (['driver_id', 'attendant_id', 'vehicle_id'] as $seat) {
+                $this->assertSame($shift->count(), $shift->unique($seat)->count(), $seat);
+            }
+        }
+        $this->assertGreaterThanOrEqual(4, $active(User::ROLE_ATTENDANT)->count());
+        $this->assertGreaterThanOrEqual(4, $active(User::ROLE_DRIVER)->count());
     }
 
     public function test_long_payment_failure_reasons_are_cut_to_fit_the_column(): void

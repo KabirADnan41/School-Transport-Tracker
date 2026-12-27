@@ -52,7 +52,7 @@ class TripController extends Controller
 
         // Guardians get delay alerts only: safety alerts name other families' children.
         $alerts = $trip->alerts()
-            ->when($user->hasRole(User::ROLE_GUARDIAN), fn ($q) => $q->whereIn('type', [Alert::TYPE_DELAY, Alert::TYPE_LATE_START]))
+            ->when($user->hasRole(User::ROLE_GUARDIAN), fn ($q) => $q->whereIn('type', Alert::DELAY_TYPES))
             ->with('tripStop.stop')->latest()->get();
 
         // The roster is for staff only; guardians do not see other children.
@@ -78,7 +78,24 @@ class TripController extends Controller
             'roster' => $roster,
             'suspendedStudents' => $suspendedStudents,
             'canOperate' => $trip->canBeOperatedBy($user),
+            // Null unless dispatch has to replace a missing attendant.
+            'replacements' => $user->hasRole(User::ROLE_DISPATCHER)
+                && in_array($trip->status, [Trip::STATUS_SCHEDULED, Trip::STATUS_IN_PROGRESS], true)
+                && ! $trip->hasAttendant()
+                    ? User::query()->where('provider_id', $trip->provider_id)->where('role', User::ROLE_ATTENDANT)
+                        ->where('is_active', true)->orderBy('name')->get()
+                    : null,
         ]);
+    }
+
+    public function assignAttendant(Request $request, Trip $trip): RedirectResponse
+    {
+        abort_unless($trip->provider_id === $request->user()->provider_id, 404);
+        $data = $request->validate(['attendant_id' => ['required', 'integer'], 'reason' => ['nullable', 'string', 'max:200']]);
+
+        $attendant = $this->trips->assignReplacementAttendant($trip, (int) $data['attendant_id'], $request->user(), $data['reason'] ?? null);
+
+        return back()->with('status', "{$attendant->name} is now the attendant on this trip. No child's handover has changed.");
     }
 
     /** SRS F13: the head count, with a per-child drop-off at the destination on morning runs. */

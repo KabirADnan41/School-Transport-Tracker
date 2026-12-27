@@ -174,10 +174,24 @@ class UnattendedDropTest extends TestCase
         $this->assertTrue($this->boardingEventA->fresh()->isUnattendedOpen());
         $this->assertSame(Alert::STATUS_OPEN, Alert::where('boarding_event_id', $this->boardingEventA->id)->sole()->status);
 
-        // Dispatcher records final handover to mother at school office.
+        // A note alone releases nobody; the dispatcher records an approved pickup person.
+        $this->actingAs($this->dispatcherA)
+            ->post(route('handover.verify', $this->boardingEventA), ['handover_note' => 'Collected at school office.'])
+            ->assertSessionHasErrors('pin');
+        $this->assertTrue($this->boardingEventA->fresh()->isUnattendedOpen());
+
         $this->actingAs($this->dispatcherA)
             ->post(route('handover.verify', $this->boardingEventA), [
-                'handover_note' => 'Collected by mother Gina Guardian at school office.',
+                'authorized_pickup_id' => AuthorizedPickup::create([
+                    'guardian_id' => $this->guardianA->id,
+                    'student_id' => $this->studentA->id,
+                    'name' => 'Rina Aunt',
+                    'relation' => 'Aunt',
+                    'phone' => '01733334444',
+                    'photo_path' => 'pickups/test.png',
+                    'approval_status' => AuthorizedPickup::STATUS_APPROVED,
+                ])->id,
+                'handover_note' => 'Collected by aunt at school office.',
             ])
             ->assertRedirect()
             ->assertSessionHas('status');
@@ -188,7 +202,7 @@ class UnattendedDropTest extends TestCase
         $this->assertFalse($event->isOnVan());
         $this->assertFalse($event->isUnattendedOpen());
         $this->assertSame($this->dispatcherA->id, $event->handover_recorded_by);
-        $this->assertSame('Collected by mother Gina Guardian at school office.', $event->handover_note);
+        $this->assertSame('Collected by aunt at school office.', $event->handover_note);
 
         $alert = Alert::where('boarding_event_id', $event->id)->sole();
         $this->assertSame(Alert::STATUS_RESOLVED, $alert->status);
@@ -234,7 +248,7 @@ class UnattendedDropTest extends TestCase
         // Missing both pickup and note.
         $this->actingAs($this->dispatcherA)
             ->post(route('handover.verify', $this->boardingEventA), [])
-            ->assertSessionHasErrors('handover_note');
+            ->assertSessionHasErrors('pin');
 
         $pendingPickup = AuthorizedPickup::create([
             'guardian_id' => $this->guardianA->id,

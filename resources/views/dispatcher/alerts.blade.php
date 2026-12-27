@@ -3,7 +3,7 @@
 @php
     $severityTone = ['minor' => 'amber', 'major' => 'orange', 'critical' => 'red'];
     $statusTone = ['open' => 'red', 'acknowledged' => 'amber', 'resolved' => 'green'];
-    $typeLabel = ['delay' => 'Delay', 'late_start' => 'Late start', 'vehicle_unfit' => 'Vehicle unfit', 'unattended_drop' => 'Unattended drop', 'headcount_mismatch' => 'Missing child', 'checklist' => 'Checklist'];
+    $typeLabel = ['delay' => 'Delay', 'late_start' => 'Late start', 'vehicle_unfit' => 'Vehicle unfit', 'unattended_drop' => 'Unattended drop', 'headcount_mismatch' => 'Missing child', 'pin_lock' => 'Handover locked', 'checklist' => 'Checklist'];
 @endphp
 
 @section('content')
@@ -50,7 +50,7 @@
                             <button class="rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-medium hover:bg-gray-100">Acknowledge</button>
                         </form>
                     @endif
-                    @if ($alert->status !== 'resolved')
+                    @if ($alert->status !== 'resolved' && ! $alert->heldOpenReason())
                         <form method="POST" action="{{ route('alerts.resolve', $alert) }}">
                             @csrf
                             <button class="rounded-lg bg-gray-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-gray-700">Resolve</button>

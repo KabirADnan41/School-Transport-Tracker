@@ -33,7 +33,8 @@ class GuardianPickupService
      * @param  list<int|string>  $studentIds
      * @return array{linked: int, unlinked: int, pickups_removed: int}
      *
-     * @throws DomainException when a student does not belong to the guardian's provider
+     * @throws DomainException when a student does not belong to the guardian's provider, or a
+     *                         child would be removed from a guardian whose handover PIN is locked
      */
     public function syncStudents(Guardian $guardian, array $studentIds): array
     {
@@ -51,9 +52,16 @@ class GuardianPickupService
         $photoPaths = [];
 
         $result = DB::transaction(function () use ($guardian, $studentIds, &$photoPaths) {
+            // Locked first, so a wrong PIN cannot set the lock between this check and the unlink.
+            $pinLocked = Guardian::query()->lockForUpdate()->findOrFail($guardian->id)->pin_locked;
             $current = $guardian->students()->pluck('students.id')->map(fn ($id) => (int) $id)->all();
             $removed = array_values(array_diff($current, $studentIds));
             $added = array_values(array_diff($studentIds, $current));
+
+            // Unlinking would take the child out from under the lock.
+            if ($pinLocked && $removed !== []) {
+                throw new DomainException('This guardian\'s handover PIN is locked. A dispatcher must clear the lock before a child is removed.');
+            }
 
             $pickups = $removed === []
                 ? collect()

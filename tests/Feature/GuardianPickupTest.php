@@ -754,6 +754,19 @@ class GuardianPickupTest extends TestCase
             ->firstOrFail();
     }
 
+    public function test_children_cannot_be_removed_from_a_pin_locked_guardian(): void
+    {
+        $this->guardianA1->update(['pin_locked' => true]);
+        $url = route('guardians.students.update', $this->guardianA1);
+
+        $this->actingAs($this->adminA)->put($url, [])->assertSessionHasErrors('student_ids');
+        $this->actingAs($this->adminA)->put($url, ['student_ids' => [$this->childA2->id]])->assertSessionHasErrors('student_ids');
+        $this->assertSame([$this->childA1->id], $this->guardianA1->students()->pluck('students.id')->all());
+
+        // Adding a child takes nothing away, so it stays allowed.
+        $this->actingAs($this->adminA)->put($url, ['student_ids' => [$this->childA1->id, $this->childA2->id]])->assertSessionHasNoErrors();
+    }
+
     public function test_each_invalid_field_on_the_nomination_form_is_flagged_and_tied_to_its_own_message(): void
     {
         $html = $this->actingAs($this->guardianA1->user)->from(route('pickups.create'))->followingRedirects()

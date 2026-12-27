@@ -28,6 +28,13 @@ class BoardingEvent extends Model
     public const HANDOVER_VERIFIED = 'verified';
     public const HANDOVER_UNATTENDED = 'unattended';
 
+    /** How the child was released (F14). */
+    public const METHOD_PIN = 'pin';
+    public const METHOD_PICKUP = 'pickup';
+    /** Old records only: a note-only release is no longer possible. */
+    public const METHOD_DISPATCHER = 'dispatcher';
+    public const METHOD_SCHOOL = 'school';
+
     protected $guarded = [];
 
     protected function casts(): array
@@ -64,6 +71,11 @@ class BoardingEvent extends Model
         return $this->belongsTo(AuthorizedPickup::class);
     }
 
+    public function verifiedGuardian(): BelongsTo
+    {
+        return $this->belongsTo(Guardian::class, 'verified_guardian_id');
+    }
+
     public function unattendedMarkedBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'unattended_marked_by');
@@ -72,6 +84,11 @@ class BoardingEvent extends Model
     public function handoverRecordedBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'handover_recorded_by');
+    }
+
+    public function caseNotes(): HasMany
+    {
+        return $this->hasMany(HandoverCaseNote::class)->oldest('id');
     }
 
     public function alerts(): HasMany

@@ -100,6 +100,22 @@ class AuthorizedPickup extends Model
         return $this->approval_status === self::STATUS_APPROVED;
     }
 
+    /** F14: an attendant may check the face only while their in-progress trip has this child on the van. */
+    public function viewableByAttendant(User $attendant): bool
+    {
+        return $this->isApproved()
+            && $this->guardian->provider_id === $attendant->provider_id
+            && BoardingEvent::query()
+                ->where('student_id', $this->student_id)
+                ->where('boarding_status', BoardingEvent::BOARDING_BOARDED)
+                ->whereNull('dropped_off_at')
+                ->whereHas('trip', fn (Builder $q) => $q
+                    ->where('attendant_id', $attendant->id)
+                    ->where('provider_id', $attendant->provider_id)
+                    ->where('status', Trip::STATUS_IN_PROGRESS))
+                ->exists();
+    }
+
     /** An admin may approve or reject; the target must differ from the current status. */
     public function canTransitionTo(string $status): bool
     {

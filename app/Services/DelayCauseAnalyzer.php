@@ -113,13 +113,13 @@ class DelayCauseAnalyzer
             $from = $previous->stop->name;
             $to = $tripStop->stop->name;
 
-            if ($carried >= $threshold && $lost < 5) {
+            if ($lost < 5) {
                 $this->add('carried_over', 'Delay carried over from an earlier stop',
                     "The bus was already {$carried} min late at {$from} and has lost little time since.", 'high');
             } elseif ($lost >= 5) {
                 $this->add('segment_loss', 'Time lost between stops',
                     "The bus lost {$lost} min between {$from} and {$to}.",
-                    $carried >= $threshold ? 'medium' : 'high');
+                    $carried > $threshold ? 'medium' : 'high');
             }
         }
 
@@ -234,7 +234,7 @@ class DelayCauseAnalyzer
         $lateVisits = TripStop::query()
             ->whereIn('trip_id', $pastTripIds)
             ->where('stop_id', $tripStop->stop_id)
-            ->where('delay_minutes', '>=', config('transport.delay.alert_minutes'))
+            ->where('delay_minutes', '>', config('transport.delay.alert_minutes'))
             ->get();
 
         if ($lateVisits->count() >= config('transport.delay.recurring_count')) {

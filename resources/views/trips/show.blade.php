@@ -60,6 +60,34 @@
         @endif
     </div>
 
+    @if ($replacements !== null)
+        <form method="POST" action="{{ route('trips.attendant', $trip) }}"
+              class="flex flex-wrap items-end gap-3 rounded-xl border-2 border-red-200 bg-white p-5 shadow"
+              onsubmit="return confirm('Assign this attendant to the trip?')">
+            @csrf
+            <div class="min-w-0 flex-1">
+                <label for="attendant_id" class="block text-sm font-semibold">This trip has no working attendant</label>
+                <select id="attendant_id" name="attendant_id" required
+                        @error('attendant_id') aria-invalid="true" aria-describedby="attendant-error" @enderror
+                        class="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2 text-sm">
+                    <option value="">{{ $replacements->isEmpty() ? 'No active attendant: add one on the Staff page' : 'Choose a replacement attendant' }}</option>
+                    @foreach ($replacements as $replacement)
+                        <option value="{{ $replacement->id }}">{{ $replacement->name }}</option>
+                    @endforeach
+                </select>
+                @error('attendant_id')<p id="attendant-error" class="mt-1 text-sm text-red-700">{{ $message }}</p>@enderror
+            </div>
+            <div class="min-w-0 flex-1">
+                <label for="reason" class="block text-sm font-semibold">Reason (optional)</label>
+                <input type="text" id="reason" name="reason" maxlength="200" value="{{ old('reason') }}"
+                       @error('reason') aria-invalid="true" aria-describedby="replacement-reason-error" @enderror
+                       class="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2 text-sm">
+                @error('reason')<p id="replacement-reason-error" class="mt-1 text-sm text-red-700">{{ $message }}</p>@enderror
+            </div>
+            <button type="submit" class="rounded-lg bg-gray-900 px-4 py-2 text-sm font-semibold text-white hover:bg-gray-700">Assign attendant</button>
+        </form>
+    @endif
+
     @if (auth()->id() === $trip->driver_id && in_array($trip->status, ['scheduled', 'in_progress'], true))
         <a href="{{ route('trips.drive', $trip) }}"
            class="flex items-center justify-between gap-4 rounded-xl border-4 border-gray-900 bg-amber-400 px-5 py-4 font-bold text-gray-900 shadow hover:bg-amber-300">
@@ -108,7 +136,7 @@
                             <td class="px-4 py-3">
                                 @if ($tripStop->delay_minutes === null)
                                     <span class="text-gray-400">—</span>
-                                @elseif ($tripStop->delay_minutes >= $threshold)
+                                @elseif ($tripStop->delay_minutes > $threshold)
                                     @include('partials.badge', ['tone' => $severityTone[\App\Models\Alert::severityFor($tripStop->delay_minutes)], 'label' => "+{$tripStop->delay_minutes} min"])
                                 @elseif ($tripStop->delay_minutes > 0)
                                     <span class="text-gray-600">+{{ $tripStop->delay_minutes }} min</span>

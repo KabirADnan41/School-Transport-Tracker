@@ -8,9 +8,9 @@
             <h1 class="mt-1 text-2xl font-bold">Handover &amp; Drop Exceptions</h1>
             <p class="mt-1 text-sm text-gray-600">
                 @if ($isAttendant)
-                    Verify child drop-offs with an approved pickup person, or mark "No one at stop" so the child stays safely on the van until final handover is recorded.
+                    Release each child with the guardian's daily PIN or an approved pickup person, or mark "No one at stop" so the child stays safely on the van until final handover is recorded.
                 @else
-                    Monitor open unattended drop exceptions and record final handovers once children are safely collected.
+                    Monitor open unattended drop exceptions, add case notes, clear locked handovers and record final handovers for open cases (or trips with no working attendant) with the guardian's PIN or an approved pickup person. A note alone keeps the case open.
                 @endif
             </p>
         </div>
@@ -20,6 +20,33 @@
             </a>
         @endif
     </div>
+
+    {{-- F14: children whose handover is locked after three wrong PINs (dispatcher only) --}}
+    @if ($lockedStudents->isNotEmpty())
+        <section class="space-y-3 rounded-xl border-2 border-red-200 bg-white p-5 shadow">
+            <h2 class="text-lg font-semibold">Locked handovers</h2>
+            <ul class="divide-y divide-gray-100 text-sm">
+                @foreach ($lockedStudents as $student)
+                    <li class="flex flex-wrap items-center justify-between gap-3 py-2">
+                        <span><span class="font-medium">{{ $student->name }}</span> · three wrong PINs</span>
+                        <form method="POST" action="{{ route('handover.unlock', $student) }}" class="flex flex-wrap items-end gap-2"
+                              onsubmit="return confirm(@js('Clear the handover lock for '.$student->name.'?'))">
+                            @csrf
+                            <div>
+                                <label for="reason-{{ $student->id }}" class="block text-xs font-medium text-gray-700">Reason for clearing</label>
+                                <input id="reason-{{ $student->id }}" name="reason" type="text" maxlength="500" required
+                                       placeholder="e.g. Guardian confirmed by phone"
+                                       class="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-1.5 text-sm">
+                            </div>
+                            <button type="submit" class="rounded-lg bg-gray-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-gray-700">
+                                Clear lock
+                            </button>
+                        </form>
+                    </li>
+                @endforeach
+            </ul>
+        </section>
+    @endif
 
     {{-- Open unattended drop cases --}}
     <section class="space-y-3">
@@ -40,6 +67,9 @@
                             <h3 class="text-lg font-bold">{{ $case->student->name }}</h3>
                             @include('partials.badge', ['tone' => 'red', 'label' => 'Unattended · On van'])
                             @include('partials.badge', ['tone' => 'amber', 'label' => 'Case open'])
+                            @if ($case->student->guardians->contains('pin_locked', true))
+                                @include('partials.badge', ['tone' => 'red', 'label' => 'Handover locked'])
+                            @endif
                         </div>
                         <p class="mt-1 text-sm text-gray-700">
                             {{ $case->trip->route->name }} (<span class="capitalize">{{ $case->trip->shift }}</span>)
@@ -63,29 +93,45 @@
                     </a>
                 </div>
 
-                <form method="POST" action="{{ route('handover.verify', $case) }}" class="mt-4 grid gap-3 border-t border-gray-100 pt-4 sm:grid-cols-3 sm:items-end">
+                <form method="POST" action="{{ route('handover.verify', $case) }}" class="mt-4 grid gap-3 border-t border-gray-100 pt-4 sm:grid-cols-2 sm:items-end lg:grid-cols-4"
+                      onsubmit="return confirm(@js('Record that '.$case->student->name.' has been handed over?'))">
                     @csrf
+                    @include('attendant.partials.pin-field', ['event' => $case])
+                    @include('attendant.partials.pickup-choices', ['event' => $case])
                     <div>
-                        <label for="pickup-{{ $case->id }}" class="block text-xs font-medium text-gray-700">Approved pickup person (optional if handing to guardian/office)</label>
-                        <select id="pickup-{{ $case->id }}" name="authorized_pickup_id" class="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2 text-sm">
-                            <option value="">Guardian / school office (specify in note)</option>
-                            @foreach ($pickups as $pickup)
-                                <option value="{{ $pickup->id }}">{{ $pickup->name }} ({{ $pickup->relation }} · {{ $pickup->phone }})</option>
-                            @endforeach
-                        </select>
-                    </div>
-                    <div>
-                        <label for="note-{{ $case->id }}" class="block text-xs font-medium text-gray-700">Final handover note</label>
+                        <label for="note-{{ $case->id }}" class="block text-xs font-medium text-gray-700">Final handover note (optional)</label>
                         <input id="note-{{ $case->id }}" name="handover_note" type="text" maxlength="500"
                                placeholder="e.g. Handed to mother at school gate"
                                class="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2 text-sm">
                     </div>
-                    <div class="flex justify-end">
+                    <div class="flex flex-wrap justify-end">
                         <button type="submit" class="w-full rounded-lg bg-gray-900 px-4 py-2 text-sm font-semibold text-white hover:bg-gray-700 sm:w-auto">
                             Record final handover
                         </button>
+                        @include('attendant.partials.school-drop-button', ['event' => $case])
                     </div>
                 </form>
+
+                @unless ($isAttendant)
+                    <div class="mt-3 border-t border-gray-100 pt-3">
+                        @if ($case->caseNotes->isNotEmpty())
+                            <ul class="mb-3 space-y-1 text-sm text-gray-700">
+                                @foreach ($case->caseNotes as $caseNote)
+                                    <li>{{ $caseNote->note }} <span class="text-xs text-gray-500">· {{ $caseNote->user->name }}, {{ $caseNote->created_at->format('j M, g:i A') }}</span></li>
+                                @endforeach
+                            </ul>
+                        @endif
+                        <form method="POST" action="{{ route('handover.note', $case) }}" class="flex flex-wrap items-end gap-2">
+                            @csrf
+                            <div class="min-w-0 flex-1">
+                                <label for="case-note-{{ $case->id }}" class="block text-xs font-medium text-gray-700">Case note (does not record a handover)</label>
+                                <input id="case-note-{{ $case->id }}" name="case_note" type="text" maxlength="500" required
+                                       class="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2 text-sm">
+                            </div>
+                            <button type="submit" class="rounded-lg border border-gray-300 px-3 py-2 text-xs font-semibold hover:bg-gray-100">Add note</button>
+                        </form>
+                    </div>
+                @endunless
             </article>
         @empty
             <div class="rounded-xl border border-dashed border-gray-300 bg-white p-6 text-center text-sm text-gray-600">
@@ -107,6 +153,9 @@
                             <div class="flex flex-wrap items-center gap-2">
                                 <h3 class="font-bold">{{ $event->student->name }}</h3>
                                 @include('partials.badge', ['tone' => 'blue', 'label' => 'On van'])
+                                @if ($event->student->guardians->contains('pin_locked', true))
+                                    @include('partials.badge', ['tone' => 'red', 'label' => 'Handover locked'])
+                                @endif
                             </div>
                             <p class="mt-1 text-sm text-gray-600">
                                 {{ $event->trip->route->name }} (<span class="capitalize">{{ $event->trip->shift }}</span>)
@@ -115,33 +164,29 @@
                         </div>
                     </div>
 
-                    <div class="mt-4 grid gap-4 border-t border-gray-100 pt-4 lg:grid-cols-3">
-                        <form method="POST" action="{{ route('handover.verify', $event) }}" class="grid gap-3 sm:grid-cols-3 sm:items-end lg:col-span-2">
-                            @csrf
-                            <div>
-                                <label for="pending-pickup-{{ $event->id }}" class="block text-xs font-medium text-gray-700">Approved pickup person</label>
-                                <select id="pending-pickup-{{ $event->id }}" name="authorized_pickup_id" class="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2 text-sm">
-                                    <option value="">Guardian / specify in note</option>
-                                    @foreach ($pickups as $pickup)
-                                        <option value="{{ $pickup->id }}">{{ $pickup->name }} ({{ $pickup->relation }})</option>
-                                    @endforeach
-                                </select>
-                            </div>
-                            <div>
-                                <label for="pending-note-{{ $event->id }}" class="block text-xs font-medium text-gray-700">Handover note</label>
-                                <input id="pending-note-{{ $event->id }}" name="handover_note" type="text" maxlength="500"
-                                       placeholder="Optional if pickup selected"
-                                       class="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2 text-sm">
-                            </div>
-                            <div>
-                                <button type="submit" class="w-full rounded-lg bg-green-700 px-4 py-2 text-sm font-semibold text-white hover:bg-green-800">
-                                    Verify handover
-                                </button>
-                            </div>
-                        </form>
+                    @if ($isAttendant || ! $event->trip->hasAttendant())
+                        <div class="mt-4 grid gap-4 border-t border-gray-100 pt-4 lg:grid-cols-3">
+                            <form method="POST" action="{{ route('handover.verify', $event) }}" class="grid gap-3 sm:grid-cols-2 sm:items-end lg:col-span-2 xl:grid-cols-4"
+                                  onsubmit="return confirm(@js('Release '.$event->student->name.'?'))">
+                                @csrf
+                                @include('attendant.partials.pin-field', ['event' => $event])
+                                @include('attendant.partials.pickup-choices', ['event' => $event])
+                                <div>
+                                    <label for="pending-note-{{ $event->id }}" class="block text-xs font-medium text-gray-700">Handover note</label>
+                                    <input id="pending-note-{{ $event->id }}" name="handover_note" type="text" maxlength="500"
+                                           placeholder="Optional"
+                                           class="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2 text-sm">
+                                </div>
+                                <div>
+                                    <button type="submit" class="w-full rounded-lg bg-green-700 px-4 py-2 text-sm font-semibold text-white hover:bg-green-800">
+                                        Verify handover
+                                    </button>
+                                    @include('attendant.partials.school-drop-button', ['event' => $event])
+                                </div>
+                            </form>
 
-                        @if ($isAttendant || ! $event->trip->hasAttendant())
-                            <form method="POST" action="{{ route('handover.unattended', $event) }}" class="flex flex-wrap items-end gap-2 border-t border-gray-100 pt-3 lg:border-l lg:border-t-0 lg:pl-4 lg:pt-0">
+                            <form method="POST" action="{{ route('handover.unattended', $event) }}" class="flex flex-wrap items-end gap-2 border-t border-gray-100 pt-3 lg:border-l lg:border-t-0 lg:pl-4 lg:pt-0"
+                                  onsubmit="return confirm(@js('Mark no one at stop for '.$event->student->name.'? Dispatcher and guardian will be alerted.'))">
                                 @csrf
                                 <div class="min-w-0 flex-1">
                                     <label for="unattended-note-{{ $event->id }}" class="block text-xs font-medium text-gray-700">If stop is unattended</label>
@@ -153,8 +198,10 @@
                                     No one at stop
                                 </button>
                             </form>
-                        @endif
-                    </div>
+                        </div>
+                    @else
+                        <p class="mt-4 border-t border-gray-100 pt-4 text-sm text-gray-600">The assigned attendant records this release.</p>
+                    @endif
                 </article>
             @endforeach
         </section>
@@ -226,9 +273,13 @@
                                     @endif
                                 </td>
                                 <td class="px-4 py-3 text-gray-700">
-                                    {{ $resolved->pickup_name ? "{$resolved->pickup_name} ({$resolved->pickup_relation})" : '' }}
-                                    @if ($resolved->pickup_name && $resolved->handover_note) · @endif
-                                    {{ $resolved->handover_note }}
+                                    {{ implode(' · ', array_filter([
+                                        $resolved->verifiedGuardian ? "PIN of {$resolved->verifiedGuardian->user->name}" : null,
+                                        $resolved->pickup_name ? "{$resolved->pickup_name} ({$resolved->pickup_relation})" : null,
+                                        $resolved->handover_method === \App\Models\BoardingEvent::METHOD_DISPATCHER ? 'Dispatcher override' : null,
+                                        $resolved->handover_method === \App\Models\BoardingEvent::METHOD_SCHOOL ? 'School drop-off' : null,
+                                        $resolved->handover_note,
+                                    ])) }}
                                 </td>
                                 <td class="px-4 py-3 text-gray-600">{{ $resolved->handoverRecordedBy?->name ?? '—' }}</td>
                                 <td class="px-4 py-3 tabular-nums text-gray-600">{{ $resolved->dropped_off_at?->format('j M, g:i A') ?? '—' }}</td>

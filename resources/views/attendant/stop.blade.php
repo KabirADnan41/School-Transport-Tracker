@@ -87,6 +87,21 @@
                                 @elseif ($open && ($mayMark ? $active || $event : $onVan))
                                     <form method="POST" action="{{ route('boarding.mark', [$tripStop, $student]) }}" class="flex flex-wrap gap-2" role="group" aria-label="Mark {{ $student->name }}">
                                         @csrf
+                                        @if (! $canMark && $onVan)
+                                            @php $failed = (int) old('student') === $student->id && $errors->has('reason'); @endphp
+                                            <input type="hidden" name="student" value="{{ $student->id }}">
+                                            <div class="w-full">
+                                                <input type="text" name="reason" maxlength="450" required
+                                                       value="{{ $failed ? old('reason') : '' }}"
+                                                       placeholder="Reason for this correction"
+                                                       aria-label="Reason for correcting {{ $student->name }}"
+                                                       @if ($failed) aria-invalid="true" aria-describedby="reason-error-{{ $student->id }}" @endif
+                                                       class="min-h-11 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm">
+                                                @if ($failed)
+                                                    <p id="reason-error-{{ $student->id }}" class="mt-1 text-sm text-red-700">{{ $errors->first('reason') }}</p>
+                                                @endif
+                                            </div>
+                                        @endif
                                         @foreach (BoardingEvent::BOARDING_MARKS as $value => $label)
                                             @continue($value === BoardingEvent::BOARDING_BOARDED && ! ($mayMark && ($active || $event)))
                                             @php
