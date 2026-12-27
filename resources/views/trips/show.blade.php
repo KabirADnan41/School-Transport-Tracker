@@ -129,7 +129,7 @@
                             <td class="px-4 py-3">
                                 @if ($tripStop->delay_minutes === null)
                                     <span class="text-gray-400">—</span>
-                                @elseif ($tripStop->delay_minutes >= $threshold)
+                                @elseif ($tripStop->delay_minutes > $threshold)
                                     @include('partials.badge', ['tone' => $severityTone[\App\Models\Alert::severityFor($tripStop->delay_minutes)], 'label' => "+{$tripStop->delay_minutes} min"])
                                 @elseif ($tripStop->delay_minutes > 0)
                                     <span class="text-gray-600">+{{ $tripStop->delay_minutes }} min</span>

@@ -15,6 +15,7 @@ use App\Services\TripService;
 use Carbon\Carbon;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class TripSchedulingTest extends TestCase
@@ -115,6 +116,46 @@ class TripSchedulingTest extends TestCase
         $this->assertSame(0, Alert::where('type', Alert::TYPE_DELAY)->count());
     }
 
+    /** SRS F10: more than 15 minutes late. Dhanmondi 27 is due at 07:00. */
+    #[DataProvider('delayBoundaries')]
+    public function test_arrival_alerts_only_when_more_than_15_minutes_late(string $time, bool $alerted): void
+    {
+        $trip = $this->startedMorningTrip('07:00');
+
+        $alert = $this->trips->recordStopArrival($trip->tripStops[0], $this->at($time), $this->at($time));
+
+        $this->assertSame($alerted, $alert !== null);
+        $this->assertSame($alerted ? 1 : 0, Alert::where('trip_stop_id', $trip->tripStops[0]->id)->count());
+    }
+
+    #[DataProvider('delayBoundaries')]
+    public function test_overdue_check_alerts_only_when_more_than_15_minutes_late(string $time, bool $alerted): void
+    {
+        $trip = $this->startedMorningTrip('07:00');
+
+        $this->trips->detectOverdueStops($this->at($time));
+
+        $this->assertSame($alerted, Alert::where('trip_stop_id', $trip->tripStops[0]->id)->exists());
+    }
+
+    public static function delayBoundaries(): array
+    {
+        return ['14 min' => ['07:14', false], 'exactly 15 min' => ['07:15', false], '16 min' => ['07:16', true]];
+    }
+
+    public function test_repeated_checks_and_the_arrival_keep_one_alert_and_one_notification(): void
+    {
+        $trip = $this->startedMorningTrip('07:00');
+
+        $this->trips->detectOverdueStops($this->at('07:16'));
+        $this->trips->detectOverdueStops($this->at('07:17'));
+        $this->trips->recordStopArrival($trip->tripStops[0], $this->at('07:18'), $this->at('07:18'));
+
+        $this->assertSame(1, Alert::where('trip_stop_id', $trip->tripStops[0]->id)->count());
+        $this->assertSame(1, Notification::where('user_id', $this->user('guardian@example.com')->id)
+            ->where('type', 'bus_delay')->where('body', 'like', '%Dhanmondi Line%')->count());
+    }
+
     public function test_late_arrival_raises_an_alert_with_late_start_as_the_cause(): void
     {
         $trip = $this->startedMorningTrip('07:20');
@@ -133,8 +174,8 @@ class TripSchedulingTest extends TestCase
         $trip = $this->startedMorningTrip('07:00');
         $this->trips->recordStopArrival($trip->tripStops[0], $this->at('07:01'), $this->at('07:01'));
 
-        // Lalmatia (stop 2) is reached 15 min late: Tanvir's children board here, Farhana's daughter boards later at Shyamoli.
-        $this->trips->recordStopArrival($trip->tripStops[1], $this->at('07:25'), $this->at('07:25'));
+        // Lalmatia (stop 2) is reached 16 min late: Tanvir's children board here, Farhana's daughter boards later at Shyamoli.
+        $this->trips->recordStopArrival($trip->tripStops[1], $this->at('07:26'), $this->at('07:26'));
 
         $this->assertTrue(Notification::where('user_id', $this->user('dispatcher@example.com')->id)->where('type', 'delay_alert')->exists());
         $this->assertTrue(Notification::where('user_id', $this->user('guardian@example.com')->id)->where('type', 'bus_delay')->exists());
@@ -171,7 +212,7 @@ class TripSchedulingTest extends TestCase
             ]);
         }
 
-        $alert = $this->trips->recordStopArrival($trip->tripStops[1], $this->at('07:25'), $this->at('07:25'));
+        $alert = $this->trips->recordStopArrival($trip->tripStops[1], $this->at('07:26'), $this->at('07:26'));
         $codes = array_column($alert->causes, 'code');
 
         $this->assertContains('slow_traffic', $codes);
@@ -200,12 +241,12 @@ class TripSchedulingTest extends TestCase
         foreach (['2026-11-09', '2026-11-10', '2026-11-11'] as $day) {
             $this->trips->generateDailyTrips($this->provider->id, CarbonImmutable::parse($day));
             $past = Trip::where('route_id', $route->id)->where('shift', 'morning')->whereDate('trip_date', $day)->firstOrFail();
-            $past->tripStops()->where('stop_order', 2)->update(['arrived_at' => "{$day} 07:25:00", 'delay_minutes' => 15]);
+            $past->tripStops()->where('stop_order', 2)->update(['arrived_at' => "{$day} 07:26:00", 'delay_minutes' => 16]);
         }
 
         $trip = $this->startedMorningTrip('07:00');
         $this->trips->recordStopArrival($trip->tripStops[0], $this->at('07:00'), $this->at('07:00'));
-        $alert = $this->trips->recordStopArrival($trip->tripStops[1], $this->at('07:22'), $this->at('07:22'));
+        $alert = $this->trips->recordStopArrival($trip->tripStops[1], $this->at('07:26'), $this->at('07:26'));
 
         $this->assertContains('recurring', array_column($alert->causes, 'code'));
     }
@@ -214,17 +255,17 @@ class TripSchedulingTest extends TestCase
     {
         $this->trips->generateDailyTrips($this->provider->id, today());
 
-        $this->travelTo($this->at('07:12'));
+        $this->travelTo($this->at('07:16'));
         $this->assertSame(2, $this->trips->detectOverdueStops()); // both morning trips
 
         $alert = Alert::where('type', Alert::TYPE_LATE_START)->whereHas('trip.route', fn ($q) => $q->where('name', 'Dhanmondi Line'))->sole();
-        $this->assertSame(12, $alert->delay_minutes);
+        $this->assertSame(16, $alert->delay_minutes);
         $this->assertSame('not_started', $alert->causes[0]['code']);
 
         // A minute later: the alert is updated, but nobody is notified again.
-        $this->travelTo($this->at('07:13'));
+        $this->travelTo($this->at('07:17'));
         $this->assertSame(0, $this->trips->detectOverdueStops());
-        $this->assertSame(13, $alert->fresh()->delay_minutes);
+        $this->assertSame(17, $alert->fresh()->delay_minutes);
 
         // Crossing the "major" threshold escalates and notifies again.
         $this->travelTo($this->at('07:21'));
@@ -237,11 +278,11 @@ class TripSchedulingTest extends TestCase
         $trip = $this->startedMorningTrip('07:00');
         $this->trips->recordStopArrival($trip->tripStops[0], $this->at('07:00'), $this->at('07:00'));
 
-        // Lalmatia is due at 07:10, so at 07:15 the bus is only 5 min behind: no alert yet.
-        $this->trips->detectOverdueStops($this->at('07:15'));
+        // Lalmatia is due at 07:10, so at 07:25 the bus is exactly 15 min behind: no alert yet.
+        $this->trips->detectOverdueStops($this->at('07:25'));
         $this->assertFalse(Alert::where('trip_stop_id', $trip->tripStops[1]->id)->exists());
 
-        $this->trips->detectOverdueStops($this->at('07:22'));
+        $this->trips->detectOverdueStops($this->at('07:26'));
 
         $alert = Alert::where('trip_stop_id', $trip->tripStops[1]->id)->sole();
         $this->assertSame(Alert::TYPE_DELAY, $alert->type);
