@@ -687,3 +687,9 @@ Not verified / limitations
 - **Unchanged:** severity tiers (major 20+, critical 30+), one alert per stop, re-notify only on escalation.
 - **Limitation:** delay is in whole minutes, so 15 min 59 s counts as 15. An env override of `TRANSPORT_DELAY_ALERT_MINUTES` still wins.
 - **Tests:** added 14/15/16 (arrival and overdue check) and duplicate prevention; moved existing 11–15 min fixtures to 16+ in `TripSchedulingTest` and `LiveTrackingTest`. SQLite only. No browser, MySQL or independent review.
+## 2026-12-28 — F5: admin creates guardian accounts, branch `feature/guardian-accounts` (base `bc272d5`)
+- **Gap:** no screen created guardian accounts (`guardians/create` was an unrouted stub).
+- **Changed:** `GuardianController::create/store`, routes `guardians.create/store` (role:admin), `guardians/create.blade.php`, "Add guardian" button on the list, `tests/Feature/GuardianAccountTest.php`.
+- **Behaviour:** email and/or phone (same normalisation and uniqueness as staff and sign-in), password min 8, role and provider set server-side, User + Guardian in one transaction, then the existing link-children page.
+- **Limits:** no guardian edit, password reset or deactivate screen. Two simultaneous identical submits hit the database unique index (error page), as with staff accounts.
+- **Verification:** new tests failed first, then 6 passed; full SQLite suite 360 tests, 2111 assertions, 1 skipped. Not run: MySQL, browser, independent §27 review (no sub-agents for this task).

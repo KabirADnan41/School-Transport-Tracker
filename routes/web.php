@@ -69,6 +69,8 @@ Route::middleware(['auth', EnsureAccountActive::class])->group(function () {
     // F5: guardian linking (admin) and authorised pickups (guardian nominates, admin approves)
     Route::middleware('role:admin')->group(function () {
         Route::get('guardians', [GuardianController::class, 'index'])->name('guardians.index');
+        Route::get('guardians/create', [GuardianController::class, 'create'])->name('guardians.create');
+        Route::post('guardians', [GuardianController::class, 'store'])->name('guardians.store');
         Route::get('guardians/{guardian}/edit', [GuardianController::class, 'edit'])->name('guardians.edit');
         Route::put('guardians/{guardian}/students', [GuardianController::class, 'updateStudents'])->name('guardians.students.update');
         Route::post('pickups/{pickup}/approve', [AuthorizedPickupController::class, 'approve'])->name('pickups.approve');
