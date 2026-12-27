@@ -198,7 +198,7 @@ class NoticeNotificationTest extends TestCase
                 ->assertSee("Mine {$role}")->assertDontSee('Someone else')
                 ->assertSee('Notifications, 1 unread');
 
-            $this->actingAs($user)->get(route('dashboard'))->assertSee(route('notifications.index'));
+            $this->actingAs($user)->get(route('dashboard'))->assertViewHas('links', fn ($links) => collect($links)->contains(fn ($link) => $link[0] === 'notifications.index'));
         }
     }
 

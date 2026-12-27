@@ -516,3 +516,8 @@ Not verified / limitations
 - F12 business rules approved by the owner (06:00 Asia/Dhaka cut-off, max 30 days, either linked guardian may cancel; configurable in `config/transport.php`).
 - Verified on private MySQL 8.0.46: migrate:fresh, rollback of the F19 migration and re-apply, full suite 296 tests / 1703 assertions green (before the delete guard; reconciliation class 13/13 after it).
 - Known limitation: without F11 on main an attendant can only record boarding ("Mark on van"); children with no boarding record are not counted by reconciliation.
+
+## 2026-12-28 — F12/F20 review (Sonnet xhigh, read-only): PASS WITH SUGGESTIONS; browser check
+- Fixed: dashboard test could falsely pass (now asserts the links view data); added a test that cancelling an absence leaves boarding records unchanged; notice publish button is disabled after confirm (double click).
+- Deferred (owner decision): a multi-day absence cannot be shortened after day 1's cut-off.
+- Browser (Brave, private MySQL, synthetic data): F12, F13, F19, F20 workflows, 390px overflow and page errors: 11/12 on the first run; the one failure was the script's wording pattern, the app had correctly refused to close the trip.

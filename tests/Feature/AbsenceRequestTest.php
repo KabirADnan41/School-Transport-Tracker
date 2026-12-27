@@ -234,6 +234,17 @@ class AbsenceRequestTest extends TestCase
             ->assertSessionHasErrors('absence');
     }
 
+    public function test_cancelling_never_changes_boarding_history(): void
+    {
+        $past = \App\Models\BoardingEvent::create(['trip_id' => $this->trip->id, 'student_id' => $this->child->id, 'boarding_status' => 'boarded', 'handover_status' => 'pending', 'boarded_at' => now()]);
+        $before = $past->fresh()->getAttributes();
+
+        $this->actingAs($this->guardianUser)->post(route('absences.cancel', $this->makeAbsence($this->child, '2026-12-10', '2026-12-11')))->assertSessionHas('status');
+
+        $this->assertSame($before, $past->fresh()->getAttributes());
+        $this->assertSame(1, \App\Models\BoardingEvent::count());
+    }
+
     public function test_a_request_cannot_be_cancelled_after_the_cut_off_of_its_first_day(): void
     {
         $today = $this->makeAbsence($this->child, '2026-11-29', '2026-12-01');

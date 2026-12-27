@@ -9,7 +9,7 @@
     </div>
 
     <form method="POST" action="{{ route('notices.store') }}" class="space-y-3 rounded-xl bg-white p-4 shadow"
-          onsubmit="return confirm('Publish this notice now? It cannot be edited or withdrawn.')">
+          onsubmit="if (!confirm('Publish this notice now? It cannot be edited or withdrawn.')) return false; this.querySelector('[type=submit]').disabled = true;">
         @csrf
         <div>
             <label for="route_id" class="block text-sm font-medium">Send to</label>
