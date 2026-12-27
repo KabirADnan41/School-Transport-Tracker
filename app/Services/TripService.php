@@ -27,6 +27,7 @@ class TripService
     public function __construct(
         private DelayCauseAnalyzer $analyzer,
         private NotificationService $notifier,
+        private ReconciliationService $reconciliation,
     ) {}
 
     /**
@@ -144,22 +145,53 @@ class TripService
 
     public function startTrip(Trip $trip, ?CarbonInterface $at = null): void
     {
-        if (! $trip->canStart()) {
-            throw new DomainException(config('transport.require_checklist') && $trip->status === Trip::STATUS_SCHEDULED
-                ? 'The pre-trip checklist must pass before this trip can start.'
-                : 'Only a scheduled trip can be started.');
-        }
+        DB::transaction(function () use ($trip, $at) {
+            // Locked so two starts cannot race and the roster is taken once.
+            $locked = Trip::query()->lockForUpdate()->findOrFail($trip->id);
 
-        $trip->update(['status' => Trip::STATUS_IN_PROGRESS, 'started_at' => $at ?? now()]);
+            if (! $locked->canStart()) {
+                throw new DomainException(config('transport.require_checklist') && $locked->status === Trip::STATUS_SCHEDULED
+                    ? 'The pre-trip checklist must pass before this trip can start.'
+                    : 'Only a scheduled trip can be started.');
+            }
+
+            $locked->update(['status' => Trip::STATUS_IN_PROGRESS, 'started_at' => $at ?? now()]);
+            $this->reconciliation->takeRoster($locked);
+        });
+
+        $trip->refresh();
     }
 
+    /**
+     * Close a running trip. It stays open while the head count does not reconcile (SRS F13).
+     */
     public function completeTrip(Trip $trip, ?CarbonInterface $at = null): void
     {
-        if (! $trip->canClose()) {
-            throw new DomainException('Mark every stop as reached before ending the trip.');
+        $mismatch = DB::transaction(function () use ($trip, $at) {
+            // Locked so no child can board between the head count and the close.
+            $locked = Trip::query()->lockForUpdate()->findOrFail($trip->id);
+
+            if (! $locked->canClose()) {
+                throw new DomainException('Mark every stop as reached before ending the trip.');
+            }
+
+            // A trip that never got its roster takes it now, so missing records cannot pass as success.
+            $this->reconciliation->takeRoster($locked);
+            $mismatch = $this->reconciliation->reconcile($locked, closing: true);
+
+            if ($mismatch === null) {
+                $locked->update(['status' => Trip::STATUS_COMPLETED, 'ended_at' => $at ?? now()]);
+            }
+
+            return $mismatch;
+        });
+
+        // Thrown after the commit: inside the transaction it would roll the alert back.
+        if ($mismatch !== null) {
+            throw new DomainException("Trip not closed. {$mismatch} Mark every child and record each drop-off, then end the trip again.");
         }
 
-        $trip->update(['status' => Trip::STATUS_COMPLETED, 'ended_at' => $at ?? now()]);
+        $trip->refresh();
     }
 
     /**

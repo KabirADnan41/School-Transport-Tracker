@@ -313,8 +313,15 @@ class UnattendedDropTest extends TestCase
 
         $this->actingAs($this->attendantA)->post(route('handover.unattended', $this->boardingEventA));
 
+        // All requests in one test share a session, so the attendant's "... marked as no one at stop" flash
+        // (which names the child) would render on the next page. Real users have separate sessions.
+        $this->flushSession();
+
         $this->actingAs($this->dispatcherB)->get(route('handover.index'))
             ->assertOk()
+            ->assertViewHas('unattendedCases', fn ($cases) => $cases->isEmpty())
+            ->assertViewHas('pendingHandovers', fn ($cases) => $cases->isEmpty())
+            ->assertViewHas('resolvedHandovers', fn ($cases) => $cases->isEmpty())
             ->assertDontSee('Arif Ahmed');
     }
 

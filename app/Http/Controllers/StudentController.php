@@ -2,10 +2,13 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\BoardingEvent;
 use App\Models\Route;
 use App\Models\Student;
+use App\Models\Trip;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
@@ -91,9 +94,29 @@ class StudentController extends Controller
             return back()->withErrors(['student' => "{$student->name} has billing history, so they cannot be deleted. Set their status to inactive instead."]);
         }
 
-        $student->delete();
+        // Deleting cascades boarding records: a child on a van, or still unmarked on a running
+        // trip's roster, would drop out of the F13 head count.
+        // Lock the student first so a boarding cannot slip in between the check and the cascade.
+        return DB::transaction(function () use ($student) {
+            Student::query()->lockForUpdate()->findOrFail($student->id);
 
-        return redirect()->route('students.index')->with('status', "{$student->name} deleted.");
+            $needed = BoardingEvent::query()
+                ->where('student_id', $student->id)
+                ->where(fn ($q) => $q
+                    ->where(fn ($q) => $q->where('boarding_status', BoardingEvent::BOARDING_BOARDED)->whereNull('dropped_off_at'))
+                    ->orWhere(fn ($q) => $q->where('boarding_status', BoardingEvent::BOARDING_PENDING)
+                        ->whereHas('trip', fn ($q) => $q->where('status', Trip::STATUS_IN_PROGRESS))))
+                ->lockForUpdate() // a locking read sees marks committed while we waited
+                ->exists();
+
+            if ($needed) {
+                return back()->withErrors(['student' => "{$student->name} is on a running trip's roster or still on a van, so they cannot be deleted yet."]);
+            }
+
+            $student->delete();
+
+            return redirect()->route('students.index')->with('status', "{$student->name} deleted.");
+        });
     }
 
     /** @return array<string, mixed> */

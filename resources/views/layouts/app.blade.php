@@ -19,6 +19,7 @@
                     <span class="hidden font-medium text-gray-900 sm:inline">
                         {{ auth()->user()->name }} · {{ auth()->user()->roleLabel() }}
                     </span>
+                    @include('partials.notification-badge')
                     <form method="POST" action="{{ route('logout') }}">
                         @csrf
                         <button type="submit" class="rounded-lg bg-gray-900 px-3 py-1.5 font-semibold text-amber-300 hover:bg-gray-800">

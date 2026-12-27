@@ -108,9 +108,17 @@ Route::middleware('auth')->group(function () {
     });
 
     // R5: Child Safety, Boarding & Handover
-    Route::resource('boarding', BoardingController::class);
-    Route::resource('absences', AbsenceRequestController::class);
+    // F12: guardians report absences; dispatchers only read them.
+    Route::get('absences', [AbsenceRequestController::class, 'index'])->middleware('role:guardian,dispatcher')->name('absences.index');
+    Route::middleware('role:guardian')->group(function () {
+        Route::post('absences', [AbsenceRequestController::class, 'store'])->name('absences.store');
+        Route::post('absences/{absence}/cancel', [AbsenceRequestController::class, 'cancel'])->name('absences.cancel');
+    });
     Route::middleware('role:attendant,dispatcher')->group(function () {
+        Route::get('trips/{trip}/arrival', [TripController::class, 'arrival'])->name('trips.arrival');
+        // F11: the trip's assigned attendant marks; a dispatcher only undoes a wrong "boarded".
+        Route::get('boarding', [BoardingController::class, 'index'])->name('boarding.index');
+        Route::post('boarding/trip-stops/{tripStop}/students/{student}', [BoardingController::class, 'store'])->name('boarding.mark');
         Route::get('handover', [HandoverController::class, 'index'])->name('handover.index');
         Route::post('handover/{boardingEvent}/verify', [HandoverController::class, 'verify'])->name('handover.verify');
         Route::post('handover/{boardingEvent}/unattended', [HandoverController::class, 'markUnattended'])->name('handover.unattended');
@@ -143,9 +151,22 @@ Route::middleware('auth')->group(function () {
     Route::post('dues/enforce', [DuesController::class, 'enforce'])->middleware('role:admin')->name('dues.enforce');
 
     // R8: Communication
-    Route::resource('route-changes', RouteChangeRequestController::class);
-    Route::resource('notices', NoticeController::class);
-    Route::resource('notifications', NotificationController::class);
+    // F19: guardians request a route or stop change, the dispatcher decides.
+    Route::get('route-changes', [RouteChangeRequestController::class, 'index'])->middleware('role:guardian,dispatcher')->name('route-changes.index');
+    Route::post('route-changes', [RouteChangeRequestController::class, 'store'])->middleware('role:guardian')->name('route-changes.store');
+    Route::middleware('role:dispatcher')->group(function () {
+        Route::post('route-changes/{routeChange}/approve', [RouteChangeRequestController::class, 'approve'])->name('route-changes.approve');
+        Route::post('route-changes/{routeChange}/reject', [RouteChangeRequestController::class, 'reject'])->name('route-changes.reject');
+    });
+    Route::middleware('role:admin,dispatcher')->group(function () {
+        Route::get('notices/create', [NoticeController::class, 'create'])->name('notices.create');
+        Route::post('notices', [NoticeController::class, 'store'])->name('notices.store');
+    });
+    Route::get('notices', [NoticeController::class, 'index'])->middleware('role:admin,dispatcher,guardian')->name('notices.index');
+    // Every signed-in user has their own list.
+    Route::get('notifications', [NotificationController::class, 'index'])->name('notifications.index');
+    Route::post('notifications/read-all', [NotificationController::class, 'readAll'])->name('notifications.read-all');
+    Route::post('notifications/{notification}/read', [NotificationController::class, 'read'])->name('notifications.read');
 });
 
 Route::get('/hello', function () {

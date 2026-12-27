@@ -381,3 +381,239 @@ Deferred, with reasons (not blockers):
 
 ### Regression tests for the accessibility corrections (added after the re-review, tests only)
 The re-reviewer suggested pinning the new markup. Added to `GuardianPickupTest`: `test_each_invalid_field_on_the_nomination_form_is_flagged_and_tied_to_its_own_message` (all five fields carry `aria-invalid` and an `aria-describedby` that points at a non-empty `<p id="<field>-error">`) and `test_a_clean_nomination_form_carries_no_error_markup`. RED/GREEN proven: green with the fix; with the pre-fix `pickups/create.blade.php` restored temporarily the first test fails. Full suite on private MySQL 8.0.46 afterwards: 155 tests, 734 assertions, 0 failures. No production code changed in this step.
+
+## 2026-12-28 — F12 Planned absence requests (SRS R5)
+
+- **Branch:** `work/f12-absences` (from `main` @ `8f0fba0`). Local only, not pushed.
+
+### Changes made
+
+| File | Change |
+|---|---|
+| `app/Models/AbsenceRequest.php` | Status constants, date casts, relations, `overlapping()` / `effectiveOn()` scopes, `cutoffFor()`, `isCancellable()` |
+| `app/Services/AbsenceService.php` | New. `report` (cut-off, length, overlap under a student row lock), `cancel` |
+| `app/Http/Controllers/AbsenceRequestController.php` | Stub replaced: `index`, `store`, `cancel` |
+| `resources/views/guardian/absences.blade.php` | Placeholder replaced: form and list; read-only list for dispatchers |
+| `app/Http/Controllers/HandoverController.php`, `resources/views/attendant/handover.blade.php` | Absent badge and confirm() on the not-yet-on-van list; warning after boarding an absent child |
+| `routes/web.php` | `Route::resource('absences')` replaced with three role-protected routes |
+| `config/transport.php` | `absence.cutoff_time` (06:00), `absence.max_days` (30) |
+| `tests/Feature/AbsenceRequestTest.php` | New, 14 tests |
+
+No migration: `absence_requests` already exists. No dependency changes.
+
+### Decisions
+
+- No approval step in the SRS: a request is effective at once. Status is `active` or `cancelled`; the column default `pending` is never written.
+- Cut-off (not given by the SRS): add or cancel until 06:00 Asia/Dhaka on the first day; one value for both shifts.
+- "Absent on date" is `AbsenceRequest::effectiveOn($date)`. F11 and F13 work should use it, not their own query.
+- Either linked guardian sees and may cancel a child's request. Another family's or provider's child or request gives 404.
+- Dispatchers get a read-only list because their dashboard already links to "Absences".
+- Boarding is never blocked by an absence.
+
+### Verification
+
+- `AbsenceRequestTest`: 14 tests, 107 assertions, green (SQLite); seen failing before the implementation.
+- `UnattendedDropTest`: 6 of 7 pass; `test_role_authorization_and_tenant_isolation` fails because a flash message from an earlier request in the test contains the child's name; it fails the same way with the handover controller, view and routes restored to `8f0fba0`.
+- Not run: full suite, MySQL (so the row lock is untested under concurrency), browser.
+
+### Limitations
+
+- The attendant sees the flag only on the handover page, which lists children of in-progress trips.
+- No notification is sent when an absence is reported or an absent child boards.
+- Independent review: pending (left to the coordinating session).
+---
+
+## 2026-12-28: F20 Notices & in-app notifications (branch `work/f20-notices`, code commit 198478f, base 8f0fba0)
+
+**Changed**
+- New `app/Services/NoticeService::publish`: one transaction creates the `Notice` and fans out through the existing `NotificationService::send` (type `notice`). No second notification system.
+- `NoticeController` (index/create/store), `NotificationController` (index/read/readAll), `Notice` model (cast, `route`, `visibleTo` scope).
+- `routes/web.php`: the two placeholder resources replaced by explicit routes. Post: admin, dispatcher. Read notices: admin, dispatcher, guardian. Notifications: any signed-in user, own rows only (another user's row is 404).
+- Views `notices/{index,create}`, `notifications/index`, new `partials/notification-badge` in the header (composer in `AppServiceProvider`, one indexed count per signed-in page).
+- `DashboardController`: Notifications link for admin, dispatcher, guardian (driver/attendant had it).
+- `config/transport.php` `notices.student_statuses` = active, suspended.
+
+**Decisions (not given by the SRS)**
+- Recipients: guardians of the provider's active and suspended students on the route; "all routes" = students with any route. Inactive students excluded.
+- Guardians see provider-wide notices plus those for routes their children ride now.
+- "All routes" must be chosen explicitly; a blank or missing route is rejected.
+- Notices cannot be edited or deleted (not in F20).
+
+**Verified (PHPUnit, SQLite, one class at a time)**
+- `NoticeNotificationTest` 12 tests, 109 assertions, green (red first against the stubs).
+- `LiveTrackingTest` 20, `DuesBannerTest` 2, `MonthlyBillingTest` 17, `ExampleTest` 3: green.
+- `UnattendedDropTest`: 6 of 7. `test_role_authorization_and_tenant_isolation` fails the same way on untouched base 8f0fba0 (the previous request's flash message contains the child's name, so `assertDontSee` matches it). Not changed here.
+- Pint passed on the new PHP files.
+
+**Not done / limitations**
+- No browser check (header at phone width unverified), no MySQL run.
+- Ordinary boarding sends no notification yet: `HandoverService::markBoardedOnVan` calls no notifier. That producer belongs to F11; it will appear in this list once it uses `NotificationService`.
+- Submitting the publish form twice creates two notices.
+- Independent review (§27) still pending: this agent may not spawn sub-agents.
+
+**Addendum (same day): remaining classes run one at a time**
+- Green: `HolidayTest` 20, `GuardianPickupTest` 52, `IncidentReportingTest` 5, `FleetManagementTest` 7, `RouteManagementTest` 7, `PreTripChecklistTest` 9, `TripSchedulingTest` 16, `TripGenerationTest` 31, `BillingFixesTest` 9, `OnlinePaymentTest` 12, `OnlinePaymentFixesTest` 9, `RoadRouteTest` 3, `PickupIdentityMigrationTest` 7 (1 skipped).
+- All 19 classes: 248 tests; the only failure is the `UnattendedDropTest` one already present on base.
+- Existing producers write to the same table (asserted by `TripSchedulingTest`: `delay_alert`, `bus_delay`; `MonthlyBillingTest`: `invoice`, reminders, suspension). The list shows every type.
+---
+
+## 2026-12-28 — F19 Route change requests (SRS R8)
+
+Branch `work/f19-route-changes` (base `8f0fba0`).
+
+### Changes
+- Migration `2026_12_28_000019`: `decided_by`, `decided_at`, `applied_at`, and `blocked_reason` on `route_change_requests`.
+- `RouteChangeService` (new): submit, approve, reject, applyDue. `Route::seatsReserved()` added; `seatCapacity()`, `seatsTaken()`, `hasAvailableSeats()` unchanged.
+- `RouteChangeRequestController`, `guardian/route-change`, `dispatcher/requests` replace the stubs; `Route::resource('route-changes')` replaced by four explicit role-protected routes.
+- Command `route-changes:apply`, scheduled 04:30 (before `trips:generate` at 05:00).
+
+### Decisions
+- Approving never moves the student, even if the date has arrived by then; the next 04:30 run does. No `--date` option, so nothing can be applied early.
+- Approval needs: current riders + approved, unapplied incoming < smallest active bus (no bus = no limit, as in F4). A stop change on the same route skips the seat check. At apply time only current riders count, so two approvals cannot block each other.
+- A blocked change (route full or inactive, stop removed, guardian unlinked, student inactive) stays unapplied, is retried daily, and notifies dispatchers and linked guardians only when the reason changes. The dispatcher may reject any open request, which also frees the reserved seat.
+- Only `students.route_id` / `stop_id` change; trips and boarding records are untouched.
+
+### Tests run (SQLite)
+- `RouteChangeTest` 22/22 (137 assertions). `FleetManagementTest` 7/7, `RouteManagementTest` 7/7, `TripGenerationTest` 31/31, `TripSchedulingTest` 16/16, `ExampleTest` 3/3.
+
+### Limitations
+- Row locking was not exercised on MySQL, and no browser check was run.
+- F4 student enrolment/transfer does not count reserved seats (and does not lock the route), so it can take a promised seat; the change is then blocked at apply time.
+- Deleting a route or stop still cascades away its requests (existing schema).
+- Independent review (§27) not yet run.
+---
+
+## 2026-12-28: F13 head-count reconciliation (SRS R5), branch `work/f13-reconciliation`, base `8f0fba0`
+
+Changes
+- `ReconciliationService`: `check()` compares boarding records per child (not counts): boarded without a verified drop-off (open unattended cases included), and dropped off but never boarded. `reconcile()` keeps at most one non-resolved `headcount_mismatch` alert per trip.
+- `TripService::completeTrip` (the only place that sets `completed`): locks the trip, reconciles, commits, then throws outside the transaction so the alert survives the refusal.
+- `HandoverService`: trip row locked before the child's record in all three writes; `markBoardedOnVan` re-reads status under the lock; a handover refreshes or resolves an existing alert.
+- New `GET trips/{trip}/arrival` (trip's attendant or provider's dispatcher): unaccounted list; on morning trips a per-child drop-off form posting to the existing `handover.verify`.
+- `TripController::show`: guardians now see only delay and late-start alerts. Before this, unattended-drop alerts showed other families' children's names to guardians.
+
+Decisions
+- A new alert and a dispatcher notification come only from an attempt to close the trip; children on the van mid-trip are normal. Dispatchers are notified once per new alert or new list of names. Guardians are not notified (SRS F13 does not ask).
+- `Trip::canClose()` unchanged, so End trip stays clickable and shows the refusal.
+- No drop-all button, no prefilled drop-off note.
+
+Verification (focused PHPUnit, SQLite, one at a time)
+- `ReconciliationTest` 12/12 (failed before implementation). `TripScheduling` 16, `TripGeneration` 31 (constructor updated), `LiveTracking` 20, `PreTripChecklist` 9, `MonthlyBilling` 17, `IncidentReporting` 5, `Holiday` 20: all pass.
+- `UnattendedDropTest` 6/7: `test_role_authorization_and_tenant_isolation` fails on the base code too (the attendant's flash message carries into the next request in the test).
+- Gitleaks on the branch commit: no leaks.
+
+Not verified / limitations
+- No independent review yet. Row locks not exercised on MySQL. No browser check.
+- Until F11 exists, a trip with no boarding records closes (nothing boarded).
+- A "dropped off but never boarded" record has no correction screen, so that trip stays open. No current code path creates one.
+- A dispatcher can resolve the alert by hand; the trip stays blocked and the next End trip raises a new one.
+- Deleting a student (F4) still cascades their boarding records, which would remove them from the head count.
+
+## 2026-12-28 — Integration of F12, F13, F19, F20 on `feature/f12-f13-f19-f20-completion` (base main `8f0fba0`)
+- Cherry-picked the four feature branches; only conflicts were `log.md` (both sides kept) and `routes/web.php` (explicit F12/F19/F20 role-protected routes kept; placeholder resource lines dropped).
+- `c6d85e0`: `UnattendedDropTest` tenant test failed on main because one test shares a session and the attendant's flash (naming the child) rendered on the next user's page. Added `flushSession()` plus assertions that provider B's three case lists are empty. No application code changed.
+- Safety fix in team F4 code `StudentController::destroy`: refuse deletion while the child is boarded with no drop-off (the DB cascade would remove them from the F13 head count). Test added to `ReconciliationTest`.
+- F12 business rules approved by the owner (06:00 Asia/Dhaka cut-off, max 30 days, either linked guardian may cancel; configurable in `config/transport.php`).
+- Verified on private MySQL 8.0.46: migrate:fresh, rollback of the F19 migration and re-apply, full suite 296 tests / 1703 assertions green (before the delete guard; reconciliation class 13/13 after it).
+- Known limitation: without F11 on main an attendant can only record boarding ("Mark on van"); children with no boarding record are not counted by reconciliation.
+
+## 2026-12-28 — F12/F20 review (Sonnet xhigh, read-only): PASS WITH SUGGESTIONS; browser check
+- Fixed: dashboard test could falsely pass (now asserts the links view data); added a test that cancelling an absence leaves boarding records unchanged; notice publish button is disabled after confirm (double click).
+- Deferred (owner decision): a multi-day absence cannot be shortened after day 1's cut-off.
+- Browser (Brave, private MySQL, synthetic data): F12, F13, F19, F20 workflows, 390px overflow and page errors: 11/12 on the first run; the one failure was the script's wording pattern, the app had correctly refused to close the trip.
+
+## 2026-12-28 — F13/F19 review (Sonnet xhigh, read-only): PASS WITH SUGGESTIONS; all six fixed
+- A route change whose effective date has passed can no longer be approved (guardians were told a date that would not happen).
+- Boarding insert retries on InnoDB deadlock; student delete check+delete is one locked transaction.
+- Head-count notification dedup is scoped to the provider's dispatchers; alert title length capped.
+- One failing route change no longer stops the daily apply run.
+
+---
+
+## 2026-12-28 · F11 Boarding attendance (SRS R5) · branch `feature/f11-completion` (local only)
+
+**Changes**
+- `HandoverService::markAttendance` (new): boarded / absent / no-show with all rules; `markBoardedOnVan` now delegates to it, so the handover page's "Mark on van" also notifies guardians.
+- `BoardingController` (was a stub), view `attendant/stop` (was a stub), explicit routes `boarding.index` (attendant, dispatcher) and `boarding.mark` (attendant) replacing `Route::resource('boarding')`.
+- `BoardingEvent`: `BOARDING_NO_SHOW` and `BOARDING_MARKS`. No migration (column is `string(20)`).
+- `trips/show`: "Boarding" link. Test: `tests/Feature/BoardingAttendanceTest.php`.
+
+**Decisions**
+- Guardians are notified only when the mark changes; a change is labelled "Correction:". Corrections only while handover is pending.
+- Trip row is locked during a mark, serialising first-time marks (no boarding row exists to lock); 3 attempts on deadlock.
+- Suspended children are never boarded; inactive children are now refused too (direct POST could board them before). Either can still be corrected off the van.
+- Arrival at the stop is not required to mark (afternoon trips board at school). Planned absence (pending or approved row covering the trip date) is a hint only.
+- "No drop-off without boarding" was already enforced by F15's `recordFinalHandover` / `markUnattended`; tests added, code unchanged.
+
+**Verification** (PHP 8.3, SQLite)
+- BoardingAttendanceTest 13/13; LiveTracking 20/20, MonthlyBilling 17/17, PreTripChecklist 9/9, TripScheduling 16/16.
+- UnattendedDropTest 6/7: `test_role_authorization_and_tenant_isolation` (line 318) fails identically on base `8f0fba0`; not changed here.
+- Not run: full suite, browser, MySQL (so the row locking is untested), independent §27 review.
+
+**Limitations**
+- A child whose stop is not on the trip is only listed by name (use the handover page to put them on the van).
+- F13 head count and trip-close blocking are not part of this change.
+
+---
+
+## 2026-12-28 · F11 review fixes · branch `feature/f11-completion` (local only)
+
+**Changes**
+- HIGH (child safety), `HandoverService::markAttendance`: boarded -> absent/no-show is now a dispatcher-only correction. The assigned attendant is refused with "call dispatch"; dispatch can make no other mark. `boarded_at` is no longer erased, `attendant_id` stays the marking attendant, dispatchers get a `boarding_corrected` notification naming who did it, guardians get "Correction:" as before.
+- `boarding.mark` now admits dispatchers (controller and service limit them to that correction); `attendant/stop` shows dispatch the Absent/No-show buttons for boarded children and tells the attendant to call dispatch.
+- Planned-absence hint matches `status = 'active'` with `whereDate` range (F12 writes only active/cancelled); test no longer inserts `pending`.
+- LOW: a child already marked stays on that trip's roster, under the marked stop, if moved to another route mid-trip, and can still be marked there.
+
+**Verification** (SQLite): BoardingAttendanceTest 17/17 (146 assertions; 7 of the new/updated tests failed before the fix). UnattendedDropTest 6/7: the same line 318 failure as on base `8f0fba0`. Not run: full suite, browser, MySQL, independent §27 review.
+
+**Limitations**
+- A boarded child whose stop is not on the trip is listed by name only, so dispatch has no correction button for them.
+- Corrections are only possible while the trip is in progress and handover is pending.
+- At merge with F12, `AbsenceRequest::effectiveOn()` should replace the inline absence query.
+
+---
+
+## 2026-12-28 · F11 integration + roster snapshot (child safety) · branch `feature/f12-f13-f19-f20-completion` (local only)
+
+**Merge** `cae7f30`: F11 into the combined branch. `markBoardedOnVan` wraps `markAttendance` (3 attempts) under `lockTrip`; marks refresh the head-count alert; `Route::resource('boarding')` removed; planned-absence hint uses `effectiveOn()`.
+
+**Changes**
+- Migration `2026_12_29_000001`: `trips.roster_taken_at` (null = no roster, set with 0 rows = genuinely empty).
+- `ReconciliationService::takeRoster()`: one `pending` row per active route child whose stop is on the trip. Called under the trip lock by `startTrip` (now transactional), the first mark, and `completeTrip`.
+- A trip cannot close while a row is unmarked and has no effective absence; names go into the head-count alert and the arrival page.
+- Handover "not yet marked" list and the student delete guard (now a locking read) treat pending rows as not handled.
+
+**Changed expectations** (`ReconciliationTest`): an unmarked child used to let the trip close; now only an effective absence excuses one. The unattended-case test now marks its second child absent. No assertion removed.
+
+**Verification**: full SQLite suite 325 tests, 1896 assertions, 1 skipped, then `ReconciliationTest` 22/22 after adding the arrival section; migrate, rollback and re-migrate of the new migration on SQLite. Not run: MySQL (locks untested), browser, independent review.
+
+**Limitations**: a route child with no stop, or a stop not on the trip, is not on the roster. A running trip with no roster snapshots the route as it is at the first mark or close.
+
+---
+
+## 2026-12-28 · Roster and marking safety fixes (F1/F11/F12/F13) · branch `feature/f12-f13-f19-f20-completion` (local only, base `dbcd23c`)
+
+**Deploy while no trip is in progress**: running trips take the roster late (at the next mark or close), and a trip that already has a roster keeps the old stop-filtered one.
+
+**Changes**
+- `ReconciliationService::takeRoster`: every active (not suspended) route child, whatever the stop, including no stop.
+- `boarding.mark` + `attendant/stop`: a child whose stop is not on the trip is marked through any trip stop (the page uses the first) in its own "not at a stop on this trip" card.
+- `RouteController::removeStop`: refused, with an error, while students of that route (any status) are assigned to the stop.
+- `HandoverService::markAttendance`: a rostered child suspended/inactive since can board; warning on screen and `boarding_not_active` notification to dispatchers. Not on the roster: still refused.
+- `ReconciliationService::check`: a planned absence no longer accounts for a child. Badge kept; "Absent" for it has no confirm box (one tap).
+- `Trip::hasAttendant()`: with none (unassigned, deactivated or role changed), the provider's dispatcher may mark boarded/absent/no-show on `boarding.index`. Otherwise dispatch is still limited to undoing "boarded".
+
+**Changed expectations** (each follows from a rule above)
+- `ReconciliationTest`: an excused unmarked child now blocks closing until marked absent; an off-stop child is now on the roster.
+- `AbsenceRequestTest`: `BoardingEvent::sole()` scoped to the child, because its stopless fixture siblings are now rostered too.
+
+**Verification**: full SQLite suite 333 tests, 1951 assertions, 1 skipped. Not run: MySQL (locks untested), browser, independent §27 review.
+
+**Limitations**: "No one at stop" stays attendant-only, so on a trip with no attendant dispatch can only record the final handover. A trip with no stops at all cannot list off-stop children.
+
+## 2026-12-28 — PR gate for F11, F12, F13, F19, F20
+- Child-safety review (Sonnet xhigh): CHANGES REQUIRED, fixed in ab22bcb, re-review PASS WITH SUGGESTIONS.
+- Open owner decisions: a child suspended before a trip starts cannot be rostered or recorded even if they board; a no-show attendant leaves a trip that dispatch cannot close; a multi-day absence cannot be shortened after day 1's cut-off.
+- Verified on private MySQL 8.0.46: 333 tests / 1955 assertions; migrate, rollback and re-apply of the new migrations; Gitleaks clean on main..HEAD; no composer/package/env change.
+- Browser (Brave): new workflows 12/12; F5 31/31, cross-feature 14/14, F1-F4 chain 11/11, F4 seats 3/3; F6 24/25 — the one miss is the script's hard-coded past date (the seeded unfit bus is dated relative to today, so it is still fit on that date).
+- Deploy while no trip is in progress (running trips take their roster late).
