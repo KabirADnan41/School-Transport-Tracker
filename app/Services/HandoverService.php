@@ -17,15 +17,16 @@ use Illuminate\Validation\ValidationException;
 
 /**
  * SRS F14: Verified handover. A child is released only against a linked guardian's daily PIN or an
- * approved pickup person. The exceptions are a dispatcher closing with a note an unattended (F15) case
- * that an attendant marked, and the assigned attendant recording a morning-trip school drop-off with a note.
- * Three wrong PINs lock handover until a dispatcher clears the lock.
+ * approved pickup person; the one exception is the assigned attendant recording a morning-trip school
+ * drop-off. A note alone never releases anyone, whoever writes it.
+ * Three wrong PINs in one day lock handover, on every later day too, until a dispatcher clears the lock.
  *
  * SRS F15: Unattended drop exception.
  *
  * When no authorized person is at the stop, the attendant marks "no one at stop":
  * the child stays on the van, dispatchers and guardians are alerted, and the case
  * stays open until the final handover is recorded by the attendant or dispatcher.
+ * Dispatch may acknowledge the alert and add case notes; neither accounts for the child.
  */
 class HandoverService
 {
@@ -66,20 +67,7 @@ class HandoverService
             }
 
             if ($locked->handover_status === BoardingEvent::HANDOVER_UNATTENDED) {
-                // A case dispatch marked (no attendant then) is confirmed by the attendant assigned since,
-                // which opens the usual dispatcher-note closure. Everyone was alerted the first time.
-                if (! $actor->hasRole(User::ROLE_ATTENDANT) || (int) $trip->attendant_id !== (int) $actor->id
-                    || ! $locked->unattendedMarkedBy?->hasRole(User::ROLE_DISPATCHER)) {
-                    throw new DomainException('This child is already marked as unattended (no one at stop).');
-                }
-
-                $locked->update([
-                    'unattended_marked_at' => now(),
-                    'unattended_marked_by' => $actor->id,
-                    'unattended_note' => $cleanNote ?? $locked->unattended_note,
-                ]);
-
-                return $locked;
+                throw new DomainException('This child is already marked as unattended (no one at stop).');
             }
 
             $locked->update([
@@ -160,10 +148,6 @@ class HandoverService
             }
 
             $unattended = $locked->handover_status === BoardingEvent::HANDOVER_UNATTENDED;
-            // Not for a case dispatch marked itself (trip without an attendant): that would let dispatch
-            // release any child on a note alone.
-            $dispatcherOnUnattended = $unattended && $actor->hasRole(User::ROLE_DISPATCHER)
-                && ! $locked->unattendedMarkedBy?->hasRole(User::ROLE_DISPATCHER);
             $guardian = null;
 
             if ($pin === null && $pickup === null && $schoolDrop) {
@@ -188,13 +172,7 @@ class HandoverService
 
                 $method = BoardingEvent::METHOD_SCHOOL;
             } elseif ($pin === null && $pickup === null) {
-                if(! $dispatcherOnUnattended || $cleanNote === null) {
-                    throw ValidationException::withMessages($dispatcherOnUnattended
-                        ? ['handover_note' => 'Enter the guardian PIN, select an approved pickup person or enter a handover note.']
-                        : ['pin' => 'Enter the guardian PIN or select an approved pickup person.']);
-                }
-
-                $method = BoardingEvent::METHOD_DISPATCHER;
+                throw ValidationException::withMessages(['pin' => 'Enter the guardian PIN or select an approved pickup person.']);
             } else {
                 if ($pickup !== null) {
                     $pickup->loadMissing('guardian');
@@ -320,7 +298,24 @@ class HandoverService
             ]);
 
             $lockAlerts->where('status', '!=', Alert::STATUS_RESOLVED)->get()->each->resolve();
+
+            $this->notifier->send(
+                $this->notifier->guardianUsersOf([$student]),
+                'handover_unlocked',
+                "Handover lock cleared for {$student->name}",
+                "Your transport provider cleared the handover PIN lock for {$student->name}. This does not record a handover.",
+            );
         }, attempts: 3);
+    }
+
+    /** Dispatcher's investigation note on an open unattended case. It records only: the child stays unaccounted. */
+    public function addCaseNote(BoardingEvent $event, User $actor, string $note): void
+    {
+        if (! $event->isUnattendedOpen()) {
+            throw new DomainException('Notes can only be added while the unattended case is open.');
+        }
+
+        $event->caseNotes()->create(['user_id' => $actor->id, 'note' => $note]);
     }
 
     /**
@@ -345,9 +340,13 @@ class HandoverService
      */
     private function recordWrongPin(BoardingEvent $event, Collection $guardians, User $actor): string
     {
+        // The limit is per calendar day in the app timezone (Asia/Dhaka). A lock already set never gets here.
+        $today = today()->toDateString();
+
         foreach ($guardians as $guardian) {
-            $tries = min($guardian->failed_pin_attempts + 1, self::MAX_PIN_TRIES);
-            $guardian->update(['failed_pin_attempts' => $tries, 'pin_locked' => $tries >= self::MAX_PIN_TRIES]);
+            $used = $guardian->pin_attempts_on === $today ? $guardian->failed_pin_attempts : 0;
+            $tries = min($used + 1, self::MAX_PIN_TRIES);
+            $guardian->update(['failed_pin_attempts' => $tries, 'pin_attempts_on' => $today, 'pin_locked' => $tries >= self::MAX_PIN_TRIES]);
         }
 
         if (! $guardians->contains->pin_locked) {
@@ -375,6 +374,15 @@ class HandoverService
             'handover_locked',
             "Handover locked: {$event->student->name}",
             $message,
+        );
+
+        // Sent once: a locked handover is refused before any further PIN is checked.
+        $this->notifier->send(
+            $this->notifier->guardianUsersOf([$event->student]),
+            'handover_locked',
+            "Handover locked for {$event->student->name}",
+            "Three wrong handover PINs were entered for {$event->student->name} on {$trip->route->name}. "
+            .'No handover has been recorded. Please contact your transport provider.',
         );
 
         return 'Wrong PIN three times. Handover is locked and the dispatcher has been alerted.';

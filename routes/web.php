@@ -127,6 +127,7 @@ Route::middleware(['auth', EnsureAccountActive::class])->group(function () {
         Route::get('handover', [HandoverController::class, 'index'])->name('handover.index');
         Route::post('handover/{boardingEvent}/verify', [HandoverController::class, 'verify'])->name('handover.verify');
         Route::post('handover/{boardingEvent}/unattended', [HandoverController::class, 'markUnattended'])->name('handover.unattended');
+        Route::post('handover/{boardingEvent}/note', [HandoverController::class, 'note'])->middleware('role:dispatcher')->name('handover.note');
         Route::post('handover/trips/{trip}/students/{student}/board', [HandoverController::class, 'markBoarded'])->name('handover.board');
         Route::post('handover/students/{student}/unlock', [HandoverController::class, 'unlock'])->middleware('role:dispatcher')->name('handover.unlock');
     });

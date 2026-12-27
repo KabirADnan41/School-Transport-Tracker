@@ -50,7 +50,7 @@ class HandoverController extends Controller
             ->where('handover_status', BoardingEvent::HANDOVER_UNATTENDED)
             ->whereNull('dropped_off_at')
             ->tap($scopeToActor)
-            ->with(['trip.route', 'trip.vehicle', 'student.stop', 'student.guardians.user', 'stop', 'unattendedMarkedBy'])
+            ->with(['trip.route', 'trip.vehicle', 'student.stop', 'student.guardians.user', 'stop', 'unattendedMarkedBy', 'caseNotes.user'])
             ->orderByDesc('unattended_marked_at')
             ->get();
 
@@ -231,6 +231,21 @@ class HandoverController extends Controller
         return response()
             ->view('guardian.handover-pin', ['guardian' => $guardian, 'pin' => $this->handovers->pinFor($guardian)])
             ->header('Cache-Control', 'no-store, private');
+    }
+
+    public function note(Request $request, BoardingEvent $boardingEvent): RedirectResponse
+    {
+        abort_unless((int) $boardingEvent->trip->provider_id === $this->providerId($request), 404);
+
+        $data = $request->validate(['case_note' => ['required', 'string', 'max:500']]);
+
+        try {
+            $this->handovers->addCaseNote($boardingEvent, $request->user(), $data['case_note']);
+        } catch (DomainException $e) {
+            return back()->withErrors(['handover' => $e->getMessage()]);
+        }
+
+        return back()->with('status', 'Note recorded. The child is still not handed over.');
     }
 
     public function unlock(Request $request, Student $student): RedirectResponse

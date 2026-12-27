@@ -708,3 +708,24 @@ Not verified / limitations
 
 ### Re-review of the crew fixes (Sonnet xhigh): PASS WITH SUGGESTIONS; three low items fixed (2026-12-28)
 - Staff who marked or released a child cannot be deleted; final handover retries on deadlock; message no longer claims a new alert was sent.
+
+## 2026-12-28: F14/F15 no note-only release, daily PIN attempt count (feature/final-project-completion)
+
+**Changes**
+- `HandoverService`: removed the dispatcher note-only release (and the attendant "Confirm no one at stop" re-mark that existed only to enable it). Release needs the guardian PIN, an approved pickup person, or the unchanged morning school drop-off.
+- New `handover.note` route (dispatcher) and `handover_case_notes` table: author, time, note; never changes the child's record. Shown to dispatch only, not sent to guardians.
+- `alerts.resolve` refuses (and the button is hidden for) an unattended-drop alert while its case is open; acknowledge still works.
+- `guardians.pin_attempts_on`: wrong-PIN count restarts each Asia/Dhaka day; a lock persists until cleared.
+- Guardians are now told once of a PIN lock and once of its clearance.
+- `StaffController`: note authors cannot be deleted.
+
+**Tests changed because the old expectation was wrong**
+- `VerifiedHandoverTest`: `..._but_allows_a_dispatcher_note` and `..._re_marks_a_dispatch_marked_case_...` replaced.
+- `UnattendedDropTest`: `test_case_remains_open_even_after_trip_completes...` now releases by approved pickup; `test_handover_requires_approved_pickup_or_note...` expects the error on `pin`.
+
+**Verification:** full SQLite suite 395 tests, 2418 assertions, 1 skipped, passing. Not run: MySQL, browser, independent review.
+
+**Limitations**
+- Existing databases need `php artisan migrate`. Old rows with method `dispatcher` keep their "Dispatcher override" label.
+- Not changed: dispatch can still correct a boarded, not-yet-handed-over child (even PIN-locked) to absent/no-show (F11), which lets the trip close.
+- Replacement attendant assignment still does not record who assigned or why.

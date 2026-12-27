@@ -10,7 +10,7 @@
                 @if ($isAttendant)
                     Release each child with the guardian's daily PIN or an approved pickup person, or mark "No one at stop" so the child stays safely on the van until final handover is recorded.
                 @else
-                    Monitor open unattended drop exceptions, clear locked handovers and record final handovers once children are safely collected.
+                    Monitor open unattended drop exceptions, add case notes, clear locked handovers and record final handovers with the guardian's PIN or an approved pickup person. A note alone keeps the case open.
                 @endif
             </p>
         </div>
@@ -99,7 +99,7 @@
                     @include('attendant.partials.pin-field', ['event' => $case])
                     @include('attendant.partials.pickup-choices', ['event' => $case])
                     <div>
-                        <label for="note-{{ $case->id }}" class="block text-xs font-medium text-gray-700">{{ $isAttendant || $case->unattendedMarkedBy?->role === \App\Models\User::ROLE_DISPATCHER ? 'Final handover note (optional)' : 'Final handover note (required without PIN or pickup)' }}</label>
+                        <label for="note-{{ $case->id }}" class="block text-xs font-medium text-gray-700">Final handover note (optional)</label>
                         <input id="note-{{ $case->id }}" name="handover_note" type="text" maxlength="500"
                                placeholder="e.g. Handed to mother at school gate"
                                class="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2 text-sm">
@@ -112,16 +112,26 @@
                     </div>
                 </form>
 
-                @if ($isAttendant && $case->unattendedMarkedBy?->role === \App\Models\User::ROLE_DISPATCHER)
-                    <form method="POST" action="{{ route('handover.unattended', $case) }}" class="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-gray-100 pt-3"
-                          onsubmit="return confirm(@js('Confirm that no one is at the stop for '.$case->student->name.'?'))">
-                        @csrf
-                        <p class="text-xs text-gray-600">Dispatch marked this before you were assigned. Confirm it if no one is at the stop.</p>
-                        <button type="submit" class="rounded-lg border border-red-300 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50">
-                            Confirm no one at stop
-                        </button>
-                    </form>
-                @endif
+                @unless ($isAttendant)
+                    <div class="mt-3 border-t border-gray-100 pt-3">
+                        @if ($case->caseNotes->isNotEmpty())
+                            <ul class="mb-3 space-y-1 text-sm text-gray-700">
+                                @foreach ($case->caseNotes as $caseNote)
+                                    <li>{{ $caseNote->note }} <span class="text-xs text-gray-500">· {{ $caseNote->user->name }}, {{ $caseNote->created_at->format('j M, g:i A') }}</span></li>
+                                @endforeach
+                            </ul>
+                        @endif
+                        <form method="POST" action="{{ route('handover.note', $case) }}" class="flex flex-wrap items-end gap-2">
+                            @csrf
+                            <div class="min-w-0 flex-1">
+                                <label for="case-note-{{ $case->id }}" class="block text-xs font-medium text-gray-700">Case note (does not record a handover)</label>
+                                <input id="case-note-{{ $case->id }}" name="case_note" type="text" maxlength="500" required
+                                       class="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2 text-sm">
+                            </div>
+                            <button type="submit" class="rounded-lg border border-gray-300 px-3 py-2 text-xs font-semibold hover:bg-gray-100">Add note</button>
+                        </form>
+                    </div>
+                @endunless
             </article>
         @empty
             <div class="rounded-xl border border-dashed border-gray-300 bg-white p-6 text-center text-sm text-gray-600">

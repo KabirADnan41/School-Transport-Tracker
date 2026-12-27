@@ -24,7 +24,7 @@ class AlertController extends Controller
             ->where('provider_id', $user->provider_id)
             ->when($filter === 'active', fn ($q) => $q->where('status', '!=', Alert::STATUS_RESOLVED))
             ->when($filter === 'resolved', fn ($q) => $q->where('status', Alert::STATUS_RESOLVED))
-            ->with(['trip.route', 'tripStop.stop'])
+            ->with(['trip.route', 'tripStop.stop', 'boardingEvent'])
             ->orderByRaw("case severity when 'critical' then 0 when 'major' then 1 else 2 end")
             ->latest('updated_at')
             ->paginate(20)
@@ -44,6 +44,12 @@ class AlertController extends Controller
     public function resolve(Request $request, Alert $alert): RedirectResponse
     {
         $this->authorizeAlert($request, $alert);
+
+        // Closing this by hand would look like the child had been handed over.
+        if ($alert->type === Alert::TYPE_UNATTENDED_DROP && $alert->boardingEvent?->isUnattendedOpen()) {
+            return back()->withErrors(['alert' => 'The child has not been handed over yet. This alert closes when the handover is recorded.']);
+        }
+
         $alert->resolve();
 
         return back()->with('status', 'Alert resolved.');

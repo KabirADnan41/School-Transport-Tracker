@@ -6,6 +6,7 @@ use App\Models\Alert;
 use App\Models\AuthorizedPickup;
 use App\Models\BoardingEvent;
 use App\Models\Guardian;
+use App\Models\HandoverCaseNote;
 use App\Models\Notification;
 use App\Models\PinLockClearance;
 use App\Models\Provider;
@@ -17,6 +18,7 @@ use App\Models\User;
 use App\Models\Vehicle;
 use App\Services\HandoverService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
@@ -237,26 +239,158 @@ class VerifiedHandoverTest extends TestCase
         $this->assertSame(BoardingEvent::HANDOVER_VERIFIED, $this->event->fresh()->handover_status);
     }
 
-    public function test_unattended_case_needs_pin_or_pickup_from_the_attendant_but_allows_a_dispatcher_note(): void
+    public function test_a_dispatcher_note_alone_never_releases_an_unattended_child_even_while_locked(): void
     {
         $this->actingAs($this->attendantA)->post(route('handover.unattended', $this->event));
-
-        $this->verify(['handover_note' => 'Gave to someone'])->assertSessionHasErrors('pin');
-
-        // Even locked, the dispatcher's own documented override still closes the F15 case.
         $wrong = $this->wrongPin($this->guardianA);
         foreach (range(1, 3) as $try) {
             $this->verify(['pin' => $wrong]);
         }
+        $pickup = $this->approvedPickup($this->studentA);
+        $post = fn (array $data) => $this->actingAs($this->dispatcherA)->post(route('handover.verify', $this->event), $data);
 
-        $this->actingAs($this->dispatcherA)
-            ->post(route('handover.verify', $this->event), ['handover_note' => 'ID checked at office'])
-            ->assertSessionHasNoErrors();
+        $post(['handover_note' => 'ID checked at office'])->assertSessionHasErrors('pin');
+        $post(['handover_note' => 'ID checked at office', 'school_drop' => '1'])->assertSessionHasErrors('handover');
+        $post(['authorized_pickup_id' => $pickup->id])->assertSessionHasErrors('handover');
+        $this->actingAs($this->dispatcherA)->post(route('handover.note', $this->event), ['case_note' => 'ID checked at office'])
+            ->assertSessionHas('status');
 
         $event = $this->event->fresh();
-        $this->assertSame(BoardingEvent::HANDOVER_VERIFIED, $event->handover_status);
-        $this->assertSame(BoardingEvent::METHOD_DISPATCHER, $event->handover_method);
-        $this->assertTrue($this->guardianA->fresh()->pin_locked, 'An override does not clear the lock.');
+        $this->assertTrue($event->isUnattendedOpen());
+        $this->assertNull($event->handover_recorded_by);
+        $this->assertNull($event->handover_method);
+        $this->assertSame(0, Notification::where('type', 'handover_completed')->count());
+        $this->actingAs($this->dispatcherA)->post(route('trips.complete', $this->tripA))->assertSessionHasErrors('trip');
+        $this->assertSame(Trip::STATUS_IN_PROGRESS, $this->tripA->fresh()->status);
+
+        // The legitimate way out: an audited lock reset, then an approved pickup person.
+        $this->actingAs($this->dispatcherA)->post(route('handover.unlock', $this->studentA), ['reason' => 'Parent confirmed by phone']);
+        $post(['authorized_pickup_id' => $pickup->id])->assertSessionHasNoErrors();
+        $this->assertSame(BoardingEvent::METHOD_PICKUP, $this->event->fresh()->handover_method);
+    }
+
+    public function test_dispatcher_case_notes_are_recorded_with_author_and_time_and_change_nothing(): void
+    {
+        $url = route('handover.note', $this->event);
+        $this->actingAs($this->dispatcherA)->post($url, ['case_note' => 'x'])->assertSessionHasErrors('handover');
+
+        $this->actingAs($this->attendantA)->post(route('handover.unattended', $this->event));
+        $sent = Notification::count();
+
+        $this->actingAs($this->attendantA)->post($url, ['case_note' => 'x'])->assertForbidden();
+        $this->actingAs($this->guardianA->user)->post($url, ['case_note' => 'x'])->assertForbidden();
+        $this->actingAs($this->dispatcherB)->post($url, ['case_note' => 'x'])->assertNotFound();
+        foreach (['', '   ', str_repeat('x', 501)] as $bad) {
+            $this->actingAs($this->dispatcherA)->post($url, ['case_note' => $bad])->assertSessionHasErrors('case_note');
+        }
+        $this->actingAs($this->dispatcherA)->post($url, ['case_note' => 'Called the mother, on her way'])->assertSessionHas('status');
+
+        $note = HandoverCaseNote::sole();
+        $this->assertSame([$this->event->id, $this->dispatcherA->id, 'Called the mother, on her way'], [$note->boarding_event_id, $note->user_id, $note->note]);
+        $this->assertNotNull($note->created_at);
+        $this->assertSame($sent, Notification::count());
+        $this->assertTrue($this->event->fresh()->isUnattendedOpen());
+        $this->actingAs($this->dispatcherA)->get(route('handover.index'))->assertSee('Called the mother, on her way');
+        $this->actingAs($this->attendantA)->get(route('handover.index'))->assertDontSee('Called the mother, on her way');
+
+        $migration = require database_path('migrations/2026_12_31_000003_create_handover_case_notes_table.php');
+        $migration->down();
+        $migration->up();
+    }
+
+    public function test_the_unattended_alert_can_be_acknowledged_but_not_resolved_while_the_child_is_unaccounted(): void
+    {
+        $this->actingAs($this->attendantA)->post(route('handover.unattended', $this->event));
+        $alert = Alert::sole();
+
+        $this->actingAs($this->dispatcherA)->post(route('alerts.acknowledge', $alert))->assertSessionHas('status');
+        $this->actingAs($this->dispatcherA)->post(route('alerts.resolve', $alert))->assertSessionHasErrors('alert');
+        $this->assertSame(Alert::STATUS_ACKNOWLEDGED, $alert->fresh()->status);
+        $this->actingAs($this->dispatcherA)->get(route('alerts.index'))->assertDontSee(route('alerts.resolve', $alert));
+
+        $this->verify(['pin' => $this->pin($this->guardianA)])->assertSessionHasNoErrors();
+        $this->assertSame(Alert::STATUS_RESOLVED, $alert->fresh()->status);
+    }
+
+    public function test_guardians_are_told_once_of_a_lock_and_once_of_its_clearance(): void
+    {
+        $told = fn (string $type) => Notification::where('type', $type)->where('user_id', $this->guardianA->user_id)->count();
+        $wrong = $this->wrongPin($this->guardianA);
+        foreach (range(1, 5) as $try) {
+            $this->verify(['pin' => $wrong]);
+        }
+        $this->assertSame(1, $told('handover_locked'));
+
+        foreach (range(1, 2) as $try) {
+            $this->actingAs($this->dispatcherA)->post(route('handover.unlock', $this->studentA), ['reason' => 'Parent confirmed by phone']);
+        }
+        $this->assertSame(1, $told('handover_unlocked'));
+    }
+
+    // Daily PIN lifecycle
+
+    public function test_wrong_pin_attempts_count_per_calendar_day_in_dhaka(): void
+    {
+        $this->assertSame('Asia/Dhaka', config('app.timezone'));
+        // Both moments are the same UTC date: only the Dhaka date changes between them.
+        $this->travelTo(Carbon::parse('2026-12-28 23:58', 'Asia/Dhaka'));
+        foreach (range(1, 2) as $try) {
+            $this->verify(['pin' => $this->wrongPin($this->guardianA)]);
+        }
+
+        $this->travelTo(Carbon::parse('2026-12-29 00:02', 'Asia/Dhaka'));
+        $this->verify(['pin' => $this->wrongPin($this->guardianA)])->assertSessionHasErrors(['pin' => 'Wrong PIN. 2 tries left.']);
+        $this->assertSame(1, $this->guardianA->fresh()->failed_pin_attempts);
+        $this->assertFalse($this->guardianA->fresh()->pin_locked);
+
+        foreach (range(1, 2) as $try) {
+            $this->verify(['pin' => $this->wrongPin($this->guardianA)]);
+        }
+        $this->assertTrue($this->guardianA->fresh()->pin_locked);
+        $this->assertSame(1, Alert::where('type', Alert::TYPE_PIN_LOCK)->count());
+
+        $migration = require database_path('migrations/2026_12_31_000002_add_pin_attempts_on_to_guardians_table.php');
+        $migration->down();
+        $migration->up();
+    }
+
+    public function test_a_lock_and_an_open_unattended_case_survive_the_date_change(): void
+    {
+        $this->actingAs($this->attendantA)->post(route('handover.unattended', $this->event));
+        foreach (range(1, 3) as $try) {
+            $this->verify(['pin' => $this->wrongPin($this->guardianA)]);
+        }
+        $pickup = $this->approvedPickup($this->studentA);
+
+        $this->travel(2)->days();
+
+        $this->verify(['pin' => $this->pin($this->guardianA)])->assertSessionHasErrors('handover');
+        $this->verify(['authorized_pickup_id' => $pickup->id])->assertSessionHasErrors('handover');
+        $this->assertTrue($this->guardianA->fresh()->pin_locked);
+        $this->assertTrue($this->event->fresh()->isUnattendedOpen());
+        $this->actingAs($this->dispatcherA)->get(route('handover.index'))->assertSee('Locked handovers')->assertSee('Case open');
+    }
+
+    // Audit trail
+
+    public function test_staff_who_marked_released_or_noted_a_child_cannot_be_deleted(): void
+    {
+        $other = $this->makeUser($this->providerA, User::ROLE_DISPATCHER, 'Dee', 'dispatch-2@test.example');
+        $releaser = $this->makeUser($this->providerA, User::ROLE_DISPATCHER, 'Rex', 'dispatch-3@test.example');
+        $noter = $this->makeUser($this->providerA, User::ROLE_DISPATCHER, 'Nina', 'dispatch-4@test.example');
+        $spare = $this->makeUser($this->providerA, User::ROLE_ATTENDANT, 'Rita', 'rita@test.example');
+
+        $this->actingAs($this->attendantA)->post(route('handover.unattended', $this->event));
+        $this->actingAs($noter)->post(route('handover.note', $this->event), ['case_note' => 'Phoned home']);
+        $this->actingAs($releaser)->post(route('handover.verify', $this->event), ['authorized_pickup_id' => $this->approvedPickup($this->studentA)->id])
+            ->assertSessionHasNoErrors();
+        // Off the trip, so only the child's own record still names the attendant.
+        $this->tripA->update(['attendant_id' => $spare->id]);
+
+        foreach ([$this->attendantA, $releaser, $noter] as $member) {
+            $this->actingAs($other)->delete(route('staff.destroy', $member))->assertSessionHasErrors('staff');
+            $this->assertNotNull($member->fresh(), $member->name);
+        }
     }
 
     public function test_pin_is_refused_when_the_child_has_no_linked_guardian(): void
@@ -468,34 +602,23 @@ class VerifiedHandoverTest extends TestCase
         $this->assertNull($this->event->fresh()->dropped_off_at);
     }
 
-    public function test_a_later_assigned_attendant_re_marks_a_dispatch_marked_case_so_it_can_be_closed(): void
+    public function test_a_replacement_attendant_releases_a_dispatch_marked_case_by_pickup(): void
     {
         $this->tripA->update(['attendant_id' => null]);
         $this->actingAs($this->dispatcherA)->post(route('handover.unattended', $this->event))->assertSessionHas('status');
 
         $spare = $this->makeUser($this->providerA, User::ROLE_ATTENDANT, 'Rita', 'rita@test.example');
         $this->actingAs($this->dispatcherA)->post(route('trips.attendant', $this->tripA), ['attendant_id' => $spare->id]);
-        $sent = Notification::where('type', 'unattended_drop')->count();
 
-        // Dispatch cannot re-mark it itself.
-        $this->actingAs($this->dispatcherA)->post(route('handover.unattended', $this->event))->assertForbidden();
-        $this->actingAs($spare)->get(route('handover.index'))->assertSee('Confirm no one at stop');
-        $this->actingAs($spare)->post(route('handover.unattended', $this->event))->assertSessionHas('status');
-
-        $this->assertSame($spare->id, $this->event->fresh()->unattended_marked_by);
-        $this->assertNull($this->event->fresh()->dropped_off_at);
-        $this->assertSame(1, Alert::where('type', Alert::TYPE_UNATTENDED_DROP)->count());
-        $this->assertSame($sent, Notification::where('type', 'unattended_drop')->count());
-
-        // Once confirmed it cannot be marked again, and a note still releases nobody for the attendant.
-        $this->actingAs($spare)->get(route('handover.index'))->assertDontSee('Confirm no one at stop');
         $this->actingAs($spare)->post(route('handover.unattended', $this->event))->assertSessionHasErrors('handover');
         $this->actingAs($spare)->post(route('handover.verify', $this->event), ['handover_note' => 'x'])->assertSessionHasErrors('pin');
+        $this->actingAs($this->dispatcherA)->post(route('handover.verify', $this->event), ['handover_note' => 'x'])->assertSessionHasErrors('pin');
+        $this->assertNull($this->event->fresh()->dropped_off_at);
 
-        $this->actingAs($this->dispatcherA)
-            ->post(route('handover.verify', $this->event), ['handover_note' => 'ID checked at office'])
+        $this->actingAs($spare)
+            ->post(route('handover.verify', $this->event), ['authorized_pickup_id' => $this->approvedPickup($this->studentA)->id])
             ->assertSessionHasNoErrors();
-        $this->assertSame(BoardingEvent::METHOD_DISPATCHER, $this->event->fresh()->handover_method);
+        $this->assertSame(BoardingEvent::METHOD_PICKUP, $this->event->fresh()->handover_method);
     }
 
     // Clearing a PIN lock

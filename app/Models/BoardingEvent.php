@@ -31,6 +31,7 @@ class BoardingEvent extends Model
     /** How the child was released (F14). */
     public const METHOD_PIN = 'pin';
     public const METHOD_PICKUP = 'pickup';
+    /** Old records only: a note-only release is no longer possible. */
     public const METHOD_DISPATCHER = 'dispatcher';
     public const METHOD_SCHOOL = 'school';
 
@@ -83,6 +84,11 @@ class BoardingEvent extends Model
     public function handoverRecordedBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'handover_recorded_by');
+    }
+
+    public function caseNotes(): HasMany
+    {
+        return $this->hasMany(HandoverCaseNote::class)->oldest('id');
     }
 
     public function alerts(): HasMany
