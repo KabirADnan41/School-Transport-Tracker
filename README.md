@@ -189,7 +189,7 @@ npm.cmd run dev
 Open the URL printed by `php artisan serve` (usually `http://127.0.0.1:8000`). Keep both terminals running while using the app. Use `npm.cmd` in PowerShell to avoid PowerShell's script execution policy blocking `npm`.
 
 ### 4. Demo Accounts
-After running `php artisan db:seed`, all demo accounts are seeded with password: `password` (set `DEMO_PASSWORD` to use another; it is required in production and only applies when an account is first created)
+After running `php artisan db:seed`, all demo accounts are seeded with password: `password`
 
 | Role | Email |
 | :--- | :--- |
