@@ -381,3 +381,10 @@ Deferred, with reasons (not blockers):
 
 ### Regression tests for the accessibility corrections (added after the re-review, tests only)
 The re-reviewer suggested pinning the new markup. Added to `GuardianPickupTest`: `test_each_invalid_field_on_the_nomination_form_is_flagged_and_tied_to_its_own_message` (all five fields carry `aria-invalid` and an `aria-describedby` that points at a non-empty `<p id="<field>-error">`) and `test_a_clean_nomination_form_carries_no_error_markup`. RED/GREEN proven: green with the fix; with the pre-fix `pickups/create.blade.php` restored temporarily the first test fails. Full suite on private MySQL 8.0.46 afterwards: 155 tests, 734 assertions, 0 failures. No production code changed in this step.
+
+## 2026-12-28 — README rewrite (documentation only), branch `docs/update-project-readme`, base `8f0fba0`
+- **Changed:** `README.md` (replaced the Sprint 1 README) and this entry. No code, config or dependency changes.
+- **Content:** describes `main` as expected after the pending merge of F11, F12, F13, F19 and F20 (read from `feature/f12-f13-f19-f20-completion` @ `dbcd23c`); F14 is described as not implemented. Merge this only after, or together with, that PR.
+- **Found while writing:** the locked dev tool `laravel/pint` v1.32.1 requires PHP `^8.3.0`, although `composer.json` allows `^8.2`.
+- **Verification:** commands, accounts, schedule and limits checked by reading the source and lockfile. No installation step, artisan command or test was run. No independent review.
+- **Open:** `TODO-TEST-COUNT`, `TODO-COMMIT-SHA`, team contribution statements and the "can explain" column in the AI disclosure table.
