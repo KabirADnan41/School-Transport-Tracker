@@ -14,7 +14,7 @@
             <a href="{{ route('dashboard') }}" class="text-sm text-gray-600 hover:underline">&larr; Dashboard</a>
             <h1 class="mt-1 text-2xl font-bold">Boarding attendance</h1>
             <p class="mt-1 text-sm text-gray-600">
-                {{ $canMark ? 'At each stop, mark every child as boarded, absent or no-show. Guardians are told at once.' : 'Who has boarded on the trips that are running now.' }}
+                {{ $canMark ? 'At each stop, mark every child as boarded, absent or no-show. Guardians are told at once.' : 'Who has boarded on the trips that are running now. A child marked boarded by mistake can be corrected here.' }}
             </p>
         </div>
         @if ($tripFilterId)
@@ -44,6 +44,7 @@
                                 $mark = $event?->boarding_status;
                                 $marked = isset(BoardingEvent::BOARDING_MARKS[$mark]);
                                 $active = $student->status === Student::STATUS_ACTIVE;
+                                $onVan = $mark === BoardingEvent::BOARDING_BOARDED;
                                 $open = ! $event || ($event->handover_status === BoardingEvent::HANDOVER_PENDING && $event->dropped_off_at === null);
                             @endphp
                             <li class="flex flex-wrap items-center justify-between gap-3 py-3">
@@ -61,11 +62,13 @@
                                     @endunless
                                 </div>
 
-                                @if ($canMark && $open && ($active || $event))
+                                @if ($canMark && $open && $onVan)
+                                    <p class="text-xs text-gray-600">Marked by mistake? Only dispatch can undo this: call dispatch.</p>
+                                @elseif ($open && ($canMark ? $active || $event : $onVan))
                                     <form method="POST" action="{{ route('boarding.mark', [$tripStop, $student]) }}" class="flex flex-wrap gap-2" role="group" aria-label="Mark {{ $student->name }}">
                                         @csrf
                                         @foreach (BoardingEvent::BOARDING_MARKS as $value => $label)
-                                            @continue($value === BoardingEvent::BOARDING_BOARDED && ! $active)
+                                            @continue($value === BoardingEvent::BOARDING_BOARDED && ! ($canMark && $active))
                                             <button type="submit" name="status" value="{{ $value }}"
                                                     @disabled($value === $mark)
                                                     @if ($marked || $value !== BoardingEvent::BOARDING_BOARDED)

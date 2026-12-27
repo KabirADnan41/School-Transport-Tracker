@@ -191,7 +191,9 @@ class HandoverService
     /**
      * SRS F11: record a child as boarded, absent or no-show and tell the guardians.
      * Repeating the current mark changes and sends nothing; a different mark is a
-     * correction, allowed only while handover is still pending.
+     * correction, allowed only while handover is still pending. Taking a boarded child
+     * off the van is dispatch's correction alone, and dispatch makes no other mark.
+     * A child already marked stays on this trip even if moved to another route.
      *
      * @param  string  $status  a key of BoardingEvent::BOARDING_MARKS
      */
@@ -199,7 +201,7 @@ class HandoverService
     {
         $boarding = $status === BoardingEvent::BOARDING_BOARDED;
 
-        if ((int) $student->provider_id !== (int) $trip->provider_id || (int) $student->route_id !== (int) $trip->route_id) {
+        if ((int) $student->provider_id !== (int) $trip->provider_id) {
             throw new DomainException('This student is not assigned to this route.');
         }
 
@@ -207,7 +209,9 @@ class HandoverService
             throw new DomainException('Suspended students cannot board the van.');
         }
 
-        return DB::transaction(function () use ($trip, $student, $actor, $status, $boarding) {
+        $dispatch = $actor->hasRole(User::ROLE_DISPATCHER);
+
+        return DB::transaction(function () use ($trip, $student, $actor, $status, $boarding, $dispatch) {
             // Locking the trip serialises first-time marks, which have no boarding row to lock yet.
             $locked = Trip::query()->with('route')->lockForUpdate()->findOrFail($trip->id);
 
@@ -220,6 +224,10 @@ class HandoverService
                 ->where('student_id', $student->id)
                 ->lockForUpdate()
                 ->first();
+
+            if (! $event && (int) $student->route_id !== (int) $trip->route_id) {
+                throw new DomainException('This student is not assigned to this route.');
+            }
 
             if ($event?->boarding_status === $status) {
                 return $event;
@@ -234,6 +242,16 @@ class HandoverService
                 throw new DomainException('Handover status has already been updated for this student.');
             }
 
+            $takenOffVan = $event?->boarding_status === BoardingEvent::BOARDING_BOARDED;
+
+            if ($takenOffVan && ! $dispatch) {
+                throw new DomainException("{$student->name} is marked as boarded. Only dispatch can correct this: call them now.");
+            }
+
+            if ($dispatch && ! $takenOffVan) {
+                throw new DomainException('Dispatch can only correct a child who is marked as boarded.');
+            }
+
             $correction = $event && $event->boarding_status !== BoardingEvent::BOARDING_PENDING;
 
             $event ??= new BoardingEvent([
@@ -244,9 +262,10 @@ class HandoverService
 
             $event->fill([
                 'boarding_status' => $status,
-                'boarded_at' => $boarding ? now() : null,
+                // Never erased: a correction keeps the record of when the child was marked on.
+                'boarded_at' => $boarding ? now() : $event->boarded_at,
                 'stop_id' => $event->stop_id ?? $student->stop_id,
-                'attendant_id' => $actor->id,
+                'attendant_id' => $dispatch ? $event->attendant_id : $actor->id,
             ])->save();
 
             $happened = match ($status) {
@@ -262,6 +281,16 @@ class HandoverService
                 ($correction ? 'Correction: ' : '')
                     ."{$student->name} {$happened} on {$locked->route->name} ({$locked->shift}), ".now()->format('j M, g:i A').'.',
             );
+
+            if ($takenOffVan) {
+                $this->notifier->send(
+                    $this->notifier->dispatchersOf($locked->provider_id),
+                    'boarding_corrected',
+                    "Boarding corrected: {$student->name}",
+                    "{$actor->name} changed {$student->name} from Boarded to ".BoardingEvent::BOARDING_MARKS[$status]
+                        ." on {$locked->route->name} ({$locked->shift}), ".now()->format('j M, g:i A').'.',
+                );
+            }
 
             return $event;
         }, attempts: 3);

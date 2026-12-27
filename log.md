@@ -407,3 +407,20 @@ The re-reviewer suggested pinning the new markup. Added to `GuardianPickupTest`:
 **Limitations**
 - A child whose stop is not on the trip is only listed by name (use the handover page to put them on the van).
 - F13 head count and trip-close blocking are not part of this change.
+
+---
+
+## 2026-12-28 · F11 review fixes · branch `feature/f11-completion` (local only)
+
+**Changes**
+- HIGH (child safety), `HandoverService::markAttendance`: boarded -> absent/no-show is now a dispatcher-only correction. The assigned attendant is refused with "call dispatch"; dispatch can make no other mark. `boarded_at` is no longer erased, `attendant_id` stays the marking attendant, dispatchers get a `boarding_corrected` notification naming who did it, guardians get "Correction:" as before.
+- `boarding.mark` now admits dispatchers (controller and service limit them to that correction); `attendant/stop` shows dispatch the Absent/No-show buttons for boarded children and tells the attendant to call dispatch.
+- Planned-absence hint matches `status = 'active'` with `whereDate` range (F12 writes only active/cancelled); test no longer inserts `pending`.
+- LOW: a child already marked stays on that trip's roster, under the marked stop, if moved to another route mid-trip, and can still be marked there.
+
+**Verification** (SQLite): BoardingAttendanceTest 17/17 (146 assertions; 7 of the new/updated tests failed before the fix). UnattendedDropTest 6/7: the same line 318 failure as on base `8f0fba0`. Not run: full suite, browser, MySQL, independent §27 review.
+
+**Limitations**
+- A boarded child whose stop is not on the trip is listed by name only, so dispatch has no correction button for them.
+- Corrections are only possible while the trip is in progress and handover is pending.
+- At merge with F12, `AbsenceRequest::effectiveOn()` should replace the inline absence query.

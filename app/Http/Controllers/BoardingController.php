@@ -19,7 +19,7 @@ use Illuminate\View\View;
  * SRS F11: Boarding attendance.
  *
  * At each stop the trip's attendant marks each child as boarded, absent or no-show.
- * The dispatcher can follow along but cannot mark.
+ * The dispatcher follows along and can only undo a wrong "boarded" mark.
  */
 class BoardingController extends Controller
 {
@@ -43,7 +43,8 @@ class BoardingController extends Controller
 
         $students = Student::query()
             ->where('provider_id', $user->provider_id)
-            ->whereIn('route_id', $trips->pluck('route_id'))
+            ->where(fn ($q) => $q->whereIn('route_id', $trips->pluck('route_id'))
+                ->orWhereIn('id', $trips->flatMap->boardingEvents->pluck('student_id')))
             ->orderBy('name')
             ->get();
 
@@ -52,19 +53,19 @@ class BoardingController extends Controller
             $events = $trip->boardingEvents->keyBy('student_id');
 
             // Riders: active and suspended children (suspended ones are flagged so nobody boards
-            // them by mistake), plus anyone already marked on this trip.
-            $riders = $students->where('route_id', $trip->route_id)->filter(
-                fn (Student $s) => $s->status !== Student::STATUS_INACTIVE || $events->has($s->id),
-            );
+            // them by mistake), plus anyone already marked on this trip, even if moved since.
+            $riders = $students->filter(fn (Student $s) => $events->has($s->id)
+                || ((int) $s->route_id === (int) $trip->route_id && $s->status !== Student::STATUS_INACTIVE));
+            $stopOf = fn (Student $s) => $events->get($s->id)?->stop_id ?? $s->stop_id;
 
             $rosters[$trip->id] = [
                 'events' => $events,
-                'byStop' => $riders->groupBy('stop_id'),
-                'elsewhere' => $riders->whereNotIn('stop_id', $trip->tripStops->pluck('stop_id')),
+                'byStop' => $riders->groupBy($stopOf),
+                'elsewhere' => $riders->reject(fn (Student $s) => $trip->tripStops->contains('stop_id', $stopOf($s))),
                 // Planned absences (F12) are only a hint: the attendant records what actually happened.
                 'planned' => AbsenceRequest::query()
                     ->whereIn('student_id', $riders->pluck('id'))
-                    ->whereIn('status', ['pending', 'approved'])
+                    ->where('status', 'active') // F12 writes only 'active' and 'cancelled'.
                     ->whereDate('start_date', '<=', $trip->trip_date->toDateString())
                     ->whereDate('end_date', '>=', $trip->trip_date->toDateString())
                     ->pluck('student_id')
@@ -87,11 +88,17 @@ class BoardingController extends Controller
 
         abort_unless((int) $trip->provider_id === (int) $user->provider_id
             && (int) $student->provider_id === (int) $user->provider_id, 404);
-        abort_unless((int) $trip->attendant_id === (int) $user->id, 403);
-        abort_unless((int) $student->route_id === (int) $trip->route_id
-            && (int) $student->stop_id === (int) $tripStop->stop_id, 404);
+        $isDispatcher = $user->hasRole(User::ROLE_DISPATCHER);
+        abort_unless($isDispatcher || (int) $trip->attendant_id === (int) $user->id, 403);
+
+        // A child already marked stays at that stop of this trip, even if moved since.
+        $event = $trip->boardingEvents()->where('student_id', $student->id)->first();
+        abort_unless(($event || (int) $student->route_id === (int) $trip->route_id)
+            && (int) ($event?->stop_id ?? $student->stop_id) === (int) $tripStop->stop_id, 404);
 
         $data = $request->validate(['status' => ['required', Rule::in(array_keys(BoardingEvent::BOARDING_MARKS))]]);
+
+        abort_if($isDispatcher && $data['status'] === BoardingEvent::BOARDING_BOARDED, 403);
 
         try {
             $this->handovers->markAttendance($trip, $student, $user, $data['status']);

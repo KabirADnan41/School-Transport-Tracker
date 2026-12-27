@@ -116,18 +116,84 @@ class BoardingAttendanceTest extends TestCase
 
     public function test_a_correction_updates_the_record_and_tells_the_guardian_again(): void
     {
-        $this->mark('boarded');
         $this->mark('absent');
+        $this->mark('no_show');
 
-        $event = BoardingEvent::sole();
-        $this->assertSame(BoardingEvent::BOARDING_ABSENT, $event->boarding_status);
-        $this->assertNull($event->boarded_at);
+        $this->assertSame(BoardingEvent::BOARDING_NO_SHOW, BoardingEvent::sole()->boarding_status);
         $this->assertSame(2, Notification::count());
         $this->assertStringContainsString('Correction', Notification::latest('id')->first()->body);
 
         $this->mark('boarded');
-        $this->assertNotNull($event->fresh()->boarded_at);
+        $this->assertNotNull(BoardingEvent::sole()->boarded_at);
         $this->assertSame(3, Notification::count());
+    }
+
+    public function test_an_attendant_cannot_mark_a_boarded_child_as_not_on_the_van(): void
+    {
+        $this->mark('boarded');
+        $boardedAt = BoardingEvent::sole()->boarded_at;
+
+        foreach (['absent', 'no_show'] as $status) {
+            $this->mark($status)->assertSessionHasErrors(['boarding' => 'Arif Ahmed is marked as boarded. Only dispatch can correct this: call them now.']);
+        }
+
+        $event = BoardingEvent::sole();
+        $this->assertSame(BoardingEvent::BOARDING_BOARDED, $event->boarding_status);
+        $this->assertEquals($boardedAt, $event->boarded_at);
+        $this->assertSame(1, Notification::count());
+        $this->actingAs($this->attendant)->get(route('boarding.index'))
+            ->assertSee('call dispatch')
+            ->assertDontSee(route('boarding.mark', [$this->tripStop, $this->student]));
+    }
+
+    public function test_dispatch_can_correct_a_boarded_child_keeping_the_history(): void
+    {
+        $this->mark('boarded');
+        $boardedAt = BoardingEvent::sole()->boarded_at;
+        $this->actingAs($this->dispatcher)->get(route('boarding.index'))
+            ->assertSee(route('boarding.mark', [$this->tripStop, $this->student]));
+        Notification::query()->delete();
+        $this->travel(5)->minutes();
+
+        $this->mark('absent', $this->dispatcher)->assertSessionHas('status');
+
+        $event = BoardingEvent::sole();
+        $this->assertSame(BoardingEvent::BOARDING_ABSENT, $event->boarding_status);
+        $this->assertEquals($boardedAt, $event->boarded_at);
+        $this->assertSame($this->attendant->id, (int) $event->attendant_id);
+        $toDispatch = Notification::where('user_id', $this->dispatcher->id)->sole();
+        $this->assertSame('boarding_corrected', $toDispatch->type);
+        $this->assertStringContainsString($this->dispatcher->name, $toDispatch->body);
+        $this->assertStringContainsString('Correction', Notification::where('user_id', $this->guardianUser->id)->sole()->body);
+    }
+
+    public function test_dispatch_can_only_correct_a_boarded_child(): void
+    {
+        $this->mark('absent', $this->dispatcher)->assertSessionHasErrors('boarding');
+        $this->assertSame(0, BoardingEvent::count());
+
+        $this->mark('absent');
+        $this->mark('no_show', $this->dispatcher)->assertSessionHasErrors('boarding');
+        $this->mark('boarded', $this->dispatcher)->assertForbidden();
+        $this->assertSame(BoardingEvent::BOARDING_ABSENT, BoardingEvent::sole()->boarding_status);
+    }
+
+    public function test_a_marked_child_moved_to_another_route_stays_on_this_trip(): void
+    {
+        $this->mark('boarded');
+        $absent = $this->makeStudent('Nabil Islam');
+        $this->mark('absent', student: $absent);
+
+        $newRoute = Route::create(['provider_id' => $this->provider->id, 'name' => 'Uttara Line', 'monthly_fee' => 3000, 'is_active' => true]);
+        $newStop = Stop::create(['provider_id' => $this->provider->id, 'name' => 'Uttara Sector 7', 'latitude' => 23.87, 'longitude' => 90.39]);
+        Student::query()->update(['route_id' => $newRoute->id, 'stop_id' => $newStop->id]);
+
+        $this->actingAs($this->attendant)->get(route('boarding.index'))
+            ->assertSeeInOrder(['Lalmatia Block D', 'Arif Ahmed', 'Nabil Islam', 'Science Lab'])
+            ->assertDontSee('not at a stop on this trip');
+
+        $this->mark('boarded', student: $absent)->assertSessionHas('status');
+        $this->mark('absent', $this->dispatcher)->assertSessionHas('status');
     }
 
     public function test_no_correction_once_handover_is_no_longer_pending(): void
@@ -137,7 +203,7 @@ class BoardingAttendanceTest extends TestCase
         foreach ([BoardingEvent::HANDOVER_UNATTENDED, BoardingEvent::HANDOVER_VERIFIED] as $handover) {
             BoardingEvent::query()->update(['handover_status' => $handover]);
 
-            $this->mark('absent')->assertSessionHasErrors('boarding');
+            $this->mark('absent', $this->dispatcher)->assertSessionHasErrors('boarding');
             $this->assertSame(BoardingEvent::BOARDING_BOARDED, BoardingEvent::sole()->boarding_status);
             $this->actingAs($this->attendant)->get(route('boarding.index'))
                 ->assertOk()
@@ -206,7 +272,7 @@ class BoardingAttendanceTest extends TestCase
         $this->mark('boarded');
         $this->student->update(['status' => Student::STATUS_SUSPENDED]);
 
-        $this->mark('no_show')->assertSessionHas('status');
+        $this->mark('no_show', $this->dispatcher)->assertSessionHas('status');
         $this->assertSame(BoardingEvent::BOARDING_NO_SHOW, BoardingEvent::sole()->boarding_status);
     }
 
@@ -260,7 +326,7 @@ class BoardingAttendanceTest extends TestCase
         $request = [
             'student_id' => $this->student->id,
             'guardian_id' => $this->guardian->id,
-            'status' => 'pending',
+            'status' => 'active',
             'created_at' => now(),
             'updated_at' => now(),
         ];
@@ -272,10 +338,10 @@ class BoardingAttendanceTest extends TestCase
             $this->actingAs($this->attendant)->get(route('boarding.index'))->assertSee('Planned absence');
         }
 
-        DB::table('absence_requests')->update(['status' => 'rejected']);
+        DB::table('absence_requests')->update(['status' => 'cancelled']);
         $this->actingAs($this->attendant)->get(route('boarding.index'))->assertDontSee('Planned absence');
 
-        DB::table('absence_requests')->update(['status' => 'approved', 'start_date' => today()->addDay(), 'end_date' => today()->addDay()]);
+        DB::table('absence_requests')->update(['status' => 'active', 'start_date' => today()->addDay(), 'end_date' => today()->addDay()]);
         $this->actingAs($this->attendant)->get(route('boarding.index'))->assertDontSee('Planned absence');
 
         DB::table('absence_requests')->update(['start_date' => today(), 'end_date' => today()]);
