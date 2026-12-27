@@ -109,7 +109,12 @@ Route::middleware('auth')->group(function () {
 
     // R5: Child Safety, Boarding & Handover
     Route::resource('boarding', BoardingController::class);
-    Route::resource('absences', AbsenceRequestController::class);
+    // F12: guardians report absences; dispatchers only read them.
+    Route::get('absences', [AbsenceRequestController::class, 'index'])->middleware('role:guardian,dispatcher')->name('absences.index');
+    Route::middleware('role:guardian')->group(function () {
+        Route::post('absences', [AbsenceRequestController::class, 'store'])->name('absences.store');
+        Route::post('absences/{absence}/cancel', [AbsenceRequestController::class, 'cancel'])->name('absences.cancel');
+    });
     Route::middleware('role:attendant,dispatcher')->group(function () {
         Route::get('handover', [HandoverController::class, 'index'])->name('handover.index');
         Route::post('handover/{boardingEvent}/verify', [HandoverController::class, 'verify'])->name('handover.verify');

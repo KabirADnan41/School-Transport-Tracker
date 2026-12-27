@@ -381,3 +381,43 @@ Deferred, with reasons (not blockers):
 
 ### Regression tests for the accessibility corrections (added after the re-review, tests only)
 The re-reviewer suggested pinning the new markup. Added to `GuardianPickupTest`: `test_each_invalid_field_on_the_nomination_form_is_flagged_and_tied_to_its_own_message` (all five fields carry `aria-invalid` and an `aria-describedby` that points at a non-empty `<p id="<field>-error">`) and `test_a_clean_nomination_form_carries_no_error_markup`. RED/GREEN proven: green with the fix; with the pre-fix `pickups/create.blade.php` restored temporarily the first test fails. Full suite on private MySQL 8.0.46 afterwards: 155 tests, 734 assertions, 0 failures. No production code changed in this step.
+
+## 2026-12-28 — F12 Planned absence requests (SRS R5)
+
+- **Branch:** `work/f12-absences` (from `main` @ `8f0fba0`). Local only, not pushed.
+
+### Changes made
+
+| File | Change |
+|---|---|
+| `app/Models/AbsenceRequest.php` | Status constants, date casts, relations, `overlapping()` / `effectiveOn()` scopes, `cutoffFor()`, `isCancellable()` |
+| `app/Services/AbsenceService.php` | New. `report` (cut-off, length, overlap under a student row lock), `cancel` |
+| `app/Http/Controllers/AbsenceRequestController.php` | Stub replaced: `index`, `store`, `cancel` |
+| `resources/views/guardian/absences.blade.php` | Placeholder replaced: form and list; read-only list for dispatchers |
+| `app/Http/Controllers/HandoverController.php`, `resources/views/attendant/handover.blade.php` | Absent badge and confirm() on the not-yet-on-van list; warning after boarding an absent child |
+| `routes/web.php` | `Route::resource('absences')` replaced with three role-protected routes |
+| `config/transport.php` | `absence.cutoff_time` (06:00), `absence.max_days` (30) |
+| `tests/Feature/AbsenceRequestTest.php` | New, 14 tests |
+
+No migration: `absence_requests` already exists. No dependency changes.
+
+### Decisions
+
+- No approval step in the SRS: a request is effective at once. Status is `active` or `cancelled`; the column default `pending` is never written.
+- Cut-off (not given by the SRS): add or cancel until 06:00 Asia/Dhaka on the first day; one value for both shifts.
+- "Absent on date" is `AbsenceRequest::effectiveOn($date)`. F11 and F13 work should use it, not their own query.
+- Either linked guardian sees and may cancel a child's request. Another family's or provider's child or request gives 404.
+- Dispatchers get a read-only list because their dashboard already links to "Absences".
+- Boarding is never blocked by an absence.
+
+### Verification
+
+- `AbsenceRequestTest`: 14 tests, 107 assertions, green (SQLite); seen failing before the implementation.
+- `UnattendedDropTest`: 6 of 7 pass; `test_role_authorization_and_tenant_isolation` fails because a flash message from an earlier request in the test contains the child's name.
+- Not run: full suite, MySQL (so the row lock is untested under concurrency), browser.
+
+### Limitations
+
+- The attendant sees the flag only on the handover page, which lists children of in-progress trips.
+- No notification is sent when an absence is reported or an absent child boards.
+- Independent review: pending (left to the coordinating session).

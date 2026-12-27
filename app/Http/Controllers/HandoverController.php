@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AbsenceRequest;
 use App\Models\AuthorizedPickup;
 use App\Models\BoardingEvent;
 use App\Models\Student;
@@ -91,7 +92,13 @@ class HandoverController extends Controller
                     ->get();
 
                 if ($students->isNotEmpty()) {
-                    $unboardedByTrip->put($trip->id, ['trip' => $trip, 'students' => $students]);
+                    $absentIds = AbsenceRequest::query()
+                        ->effectiveOn($trip->trip_date)
+                        ->whereIn('student_id', $students->modelKeys())
+                        ->pluck('student_id')
+                        ->all();
+
+                    $unboardedByTrip->put($trip->id, ['trip' => $trip, 'students' => $students, 'absentIds' => $absentIds]);
                 }
             }
         }
@@ -202,7 +209,11 @@ class HandoverController extends Controller
             return back()->withErrors(['handover' => $e->getMessage()]);
         }
 
-        return back()->with('status', "{$student->name} marked as boarded on the van.");
+        $warning = AbsenceRequest::query()->effectiveOn($trip->trip_date)->where('student_id', $student->id)->exists()
+            ? ' Warning: the guardian had reported absent for this date. Please let the dispatcher know.'
+            : '';
+
+        return back()->with('status', "{$student->name} marked as boarded on the van.{$warning}");
     }
 
     private function providerId(Request $request): int
