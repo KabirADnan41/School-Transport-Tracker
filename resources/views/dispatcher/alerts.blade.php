@@ -50,7 +50,7 @@
                             <button class="rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-medium hover:bg-gray-100">Acknowledge</button>
                         </form>
                     @endif
-                    @if ($alert->status !== 'resolved' && ! ($alert->type === 'unattended_drop' && $alert->boardingEvent?->isUnattendedOpen()))
+                    @if ($alert->status !== 'resolved' && ! $alert->heldOpenReason())
                         <form method="POST" action="{{ route('alerts.resolve', $alert) }}">
                             @csrf
                             <button class="rounded-lg bg-gray-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-gray-700">Resolve</button>

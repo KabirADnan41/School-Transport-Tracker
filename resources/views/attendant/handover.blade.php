@@ -10,7 +10,7 @@
                 @if ($isAttendant)
                     Release each child with the guardian's daily PIN or an approved pickup person, or mark "No one at stop" so the child stays safely on the van until final handover is recorded.
                 @else
-                    Monitor open unattended drop exceptions, add case notes, clear locked handovers and record final handovers with the guardian's PIN or an approved pickup person. A note alone keeps the case open.
+                    Monitor open unattended drop exceptions, add case notes, clear locked handovers and record final handovers for open cases (or trips with no working attendant) with the guardian's PIN or an approved pickup person. A note alone keeps the case open.
                 @endif
             </p>
         </div>
@@ -164,27 +164,27 @@
                         </div>
                     </div>
 
-                    <div class="mt-4 grid gap-4 border-t border-gray-100 pt-4 lg:grid-cols-3">
-                        <form method="POST" action="{{ route('handover.verify', $event) }}" class="grid gap-3 sm:grid-cols-2 sm:items-end lg:col-span-2 xl:grid-cols-4"
-                              onsubmit="return confirm(@js('Release '.$event->student->name.'?'))">
-                            @csrf
-                            @include('attendant.partials.pin-field', ['event' => $event])
-                            @include('attendant.partials.pickup-choices', ['event' => $event])
-                            <div>
-                                <label for="pending-note-{{ $event->id }}" class="block text-xs font-medium text-gray-700">Handover note</label>
-                                <input id="pending-note-{{ $event->id }}" name="handover_note" type="text" maxlength="500"
-                                       placeholder="Optional"
-                                       class="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2 text-sm">
-                            </div>
-                            <div>
-                                <button type="submit" class="w-full rounded-lg bg-green-700 px-4 py-2 text-sm font-semibold text-white hover:bg-green-800">
-                                    Verify handover
-                                </button>
-                                @include('attendant.partials.school-drop-button', ['event' => $event])
-                            </div>
-                        </form>
+                    @if ($isAttendant || ! $event->trip->hasAttendant())
+                        <div class="mt-4 grid gap-4 border-t border-gray-100 pt-4 lg:grid-cols-3">
+                            <form method="POST" action="{{ route('handover.verify', $event) }}" class="grid gap-3 sm:grid-cols-2 sm:items-end lg:col-span-2 xl:grid-cols-4"
+                                  onsubmit="return confirm(@js('Release '.$event->student->name.'?'))">
+                                @csrf
+                                @include('attendant.partials.pin-field', ['event' => $event])
+                                @include('attendant.partials.pickup-choices', ['event' => $event])
+                                <div>
+                                    <label for="pending-note-{{ $event->id }}" class="block text-xs font-medium text-gray-700">Handover note</label>
+                                    <input id="pending-note-{{ $event->id }}" name="handover_note" type="text" maxlength="500"
+                                           placeholder="Optional"
+                                           class="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2 text-sm">
+                                </div>
+                                <div>
+                                    <button type="submit" class="w-full rounded-lg bg-green-700 px-4 py-2 text-sm font-semibold text-white hover:bg-green-800">
+                                        Verify handover
+                                    </button>
+                                    @include('attendant.partials.school-drop-button', ['event' => $event])
+                                </div>
+                            </form>
 
-                        @if ($isAttendant || ! $event->trip->hasAttendant())
                             <form method="POST" action="{{ route('handover.unattended', $event) }}" class="flex flex-wrap items-end gap-2 border-t border-gray-100 pt-3 lg:border-l lg:border-t-0 lg:pl-4 lg:pt-0"
                                   onsubmit="return confirm(@js('Mark no one at stop for '.$event->student->name.'? Dispatcher and guardian will be alerted.'))">
                                 @csrf
@@ -198,8 +198,10 @@
                                     No one at stop
                                 </button>
                             </form>
-                        @endif
-                    </div>
+                        </div>
+                    @else
+                        <p class="mt-4 border-t border-gray-100 pt-4 text-sm text-gray-600">The assigned attendant records this release.</p>
+                    @endif
                 </article>
             @endforeach
         </section>

@@ -748,3 +748,19 @@ Not verified / limitations
 **Limitations**
 - Existing databases need `php artisan migrate`.
 - Correction and replacement notes are recorded but not shown on any page (replacement notes have no screen at all).
+
+## 2026-12-28: dispatcher release limits and follow-ups (feature/final-project-completion)
+
+**Changes**
+- `HandoverController::verify`: dispatch may record a release only for an open unattended case or a trip with no working attendant, else 403; the pending-handover forms are hidden from dispatch otherwise. Attendant unchanged. A PIN sent together with a pickup person is rejected.
+- `GuardianPickupService::syncStudents`: no child can be removed from a PIN-locked guardian (guardian row locked first).
+- `Alert::heldOpenReason`: a pin_lock alert cannot be resolved by hand while the lock is on (button hidden); the unattended rule moved into the same method.
+- `NotificationService::send`: titles cut with `Str::limit` to 255 characters.
+- Demo seed: every crew has an attendant; 4 attendants and 4 drivers (one spare of each). The expired-certificate vehicle demo stays.
+
+**Tests changed because the owner's rule made the old expectation wrong** (all in `VerifiedHandoverTest`)
+- `test_a_note_alone_cannot_release_a_child`: dispatcher now 403.
+- `test_assigned_attendant_records_a_school_drop_off_on_a_morning_trip`: dispatcher now 403; the old error is still checked with no attendant on the trip.
+- `test_only_the_assigned_attendant_carrying_the_child_sees_the_pickup_photo`: dispatcher sees pickup choices only with no attendant on the trip.
+
+**Verification:** new tests failed first (except the open-case release, and the crew title limit which `TripService` already handled); full SQLite suite 404 tests, 2502 assertions, 1 skipped, passing. Not run: MySQL, browser, independent review.

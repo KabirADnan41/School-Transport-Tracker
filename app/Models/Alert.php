@@ -69,6 +69,17 @@ class Alert extends Model
         };
     }
 
+    /** Why this alert cannot be resolved by hand yet, or null when it can. */
+    public function heldOpenReason(): ?string
+    {
+        return match (true) {
+            // Closing either by hand would look like the matter had been settled.
+            $this->type === self::TYPE_UNATTENDED_DROP && $this->boardingEvent?->isUnattendedOpen() => 'The child has not been handed over yet. This alert closes when the handover is recorded.',
+            $this->type === self::TYPE_PIN_LOCK && $this->boardingEvent?->student->guardians->contains('pin_locked', true) => 'Handover is still locked. This alert closes when the lock is cleared on the Handover page.',
+            default => null,
+        };
+    }
+
     public function acknowledge(): void
     {
         if ($this->status === self::STATUS_OPEN) {

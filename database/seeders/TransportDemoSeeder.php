@@ -83,12 +83,12 @@ class TransportDemoSeeder extends Seeder
         // Fitness certificate expired: trip generation skips it and raises an alert.
         $busC = $vehicle('DHAKA-METRO-BA-13-1111', 28, now()->subDays(10));
 
-        $assign = fn (Route $route, Vehicle $bus, string $driver, ?string $attendant, string $shift) => StaffAssignment::updateOrCreate(
+        $assign = fn (Route $route, Vehicle $bus, string $driver, string $attendant, string $shift) => StaffAssignment::updateOrCreate(
             ['route_id' => $route->id, 'shift' => $shift],
             [
                 'vehicle_id' => $bus->id,
                 'driver_id' => $user($driver)->id,
-                'attendant_id' => $attendant ? $user($attendant)->id : null,
+                'attendant_id' => $user($attendant)->id,
                 'is_active' => true,
             ],
         );
@@ -97,7 +97,7 @@ class TransportDemoSeeder extends Seeder
             $assign($routeModels['Dhanmondi Line'], $busA, 'driver@example.com', 'attendant@example.com', $shift);
             $assign($routeModels['Gulshan Line'], $busB, 'driver2@example.com', 'attendant2@example.com', $shift);
         }
-        $assign($routeModels['Uttara Express'], $busC, 'driver3@example.com', null, 'morning');
+        $assign($routeModels['Uttara Express'], $busC, 'driver3@example.com', 'attendant3@example.com', 'morning');
 
         $guardian = fn (string $email) => Guardian::firstOrCreate(
             ['user_id' => $user($email)->id],

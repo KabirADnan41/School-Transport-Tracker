@@ -181,19 +181,21 @@ class HandoverController extends Controller
 
         $isAssignedAttendant = $user->hasRole(User::ROLE_ATTENDANT)
             && (int) $boardingEvent->trip->attendant_id === (int) $user->id;
-        $isDispatcher = $user->hasRole(User::ROLE_DISPATCHER);
+        // Dispatch releases only to close an open unattended case, or when no working attendant can.
+        $isDispatcherStandingIn = $user->hasRole(User::ROLE_DISPATCHER)
+            && ($boardingEvent->isUnattendedOpen() || ! $boardingEvent->trip->hasAttendant());
 
-        abort_unless($isAssignedAttendant || $isDispatcher, 403);
+        abort_unless($isAssignedAttendant || $isDispatcherStandingIn, 403);
 
         // Lets the page mark the right card's field when the handover is refused.
         $request->session()->flash('handover_event', $boardingEvent->id);
 
         $data = $request->validate([
-            'pin' => ['nullable', 'digits:'.config('transport.handover.pin_digits')],
+            'pin' => ['nullable', 'digits:'.config('transport.handover.pin_digits'), 'prohibits:authorized_pickup_id'],
             'authorized_pickup_id' => ['nullable', 'integer'],
             'handover_note' => ['nullable', 'string', 'max:500'],
             'school_drop' => ['nullable', 'boolean'],
-        ]);
+        ], ['pin.prohibits' => 'Use the guardian PIN or a pickup person, not both.']);
 
         $pickup = null;
         if (! empty($data['authorized_pickup_id'])) {

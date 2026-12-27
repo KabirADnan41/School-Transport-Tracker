@@ -7,6 +7,7 @@ use App\Models\Student;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Str;
 
 /**
  * Writes in-app notifications (the "notifications" table) for users.
@@ -20,6 +21,8 @@ class NotificationService
     public function send(iterable $users, string $type, string $title, string $body): int
     {
         $recipients = collect($users)->filter()->unique('id');
+        // Titles carry student and route names; MySQL rejects more than 255 characters (252 + "...").
+        $title = Str::limit($title, 252);
 
         foreach ($recipients as $user) {
             Notification::create([

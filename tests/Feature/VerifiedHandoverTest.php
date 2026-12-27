@@ -136,7 +136,7 @@ class VerifiedHandoverTest extends TestCase
         $this->verify(['handover_note' => 'Trust me'])->assertSessionHasErrors('pin');
         $this->actingAs($this->dispatcherA)
             ->post(route('handover.verify', $this->event), ['handover_note' => 'Trust me'])
-            ->assertSessionHasErrors('pin');
+            ->assertForbidden();
 
         $this->assertSame(BoardingEvent::HANDOVER_PENDING, $this->event->fresh()->handover_status);
     }
@@ -411,7 +411,10 @@ class VerifiedHandoverTest extends TestCase
 
         $this->actingAs($this->attendantA)->get($url)->assertOk();
         $this->actingAs($this->attendantA)->get(route('handover.index'))->assertSee($img, false);
+        // Dispatch gets the pickup choices only when no attendant can release.
+        $this->tripA->update(['attendant_id' => null]);
         $this->actingAs($this->dispatcherA)->get(route('handover.index'))->assertSee('Kamal Uncle')->assertDontSee($img, false);
+        $this->tripA->update(['attendant_id' => $this->attendantA->id]);
         $this->actingAs($this->dispatcherA)->get($url)->assertForbidden();
 
         $colleague = $this->makeUser($this->providerA, User::ROLE_ATTENDANT, 'Al', 'attendant-2@test.example');
@@ -478,8 +481,12 @@ class VerifiedHandoverTest extends TestCase
         $this->verify(['school_drop' => '1'])->assertSessionHasErrors('handover_note');
 
         $data = ['school_drop' => '1', 'handover_note' => 'Received by class teacher'];
+        $this->actingAs($this->dispatcherA)->post(route('handover.verify', $this->event), $data)->assertForbidden();
+        // Standing in for a missing attendant still does not let dispatch record a school drop-off.
+        $this->tripA->update(['attendant_id' => null]);
         $this->actingAs($this->dispatcherA)->post(route('handover.verify', $this->event), $data)
             ->assertSessionHasErrors('handover');
+        $this->tripA->update(['attendant_id' => $this->attendantA->id]);
         $colleague = $this->makeUser($this->providerA, User::ROLE_ATTENDANT, 'Al', 'attendant-2@test.example');
         $this->actingAs($colleague)->post(route('handover.verify', $this->event), $data)->assertForbidden();
         $this->actingAs($this->dispatcherB)->post(route('handover.verify', $this->event), $data)->assertNotFound();
@@ -695,8 +702,60 @@ class VerifiedHandoverTest extends TestCase
         }
     }
 
+    public function test_dispatch_cannot_release_a_pending_child_while_an_attendant_is_working(): void
+    {
+        $this->actingAs($this->dispatcherA)->get(route('handover.index'))
+            ->assertOk()->assertSee('Arif Ahmed')->assertDontSee(route('handover.verify', $this->event));
+
+        foreach ([['pin' => $this->pin($this->guardianA)], ['authorized_pickup_id' => $this->approvedPickup($this->studentA)->id]] as $data) {
+            $this->actingAs($this->dispatcherA)->post(route('handover.verify', $this->event), $data)->assertForbidden();
+        }
+        $this->assertNull($this->event->fresh()->dropped_off_at);
+
+        $this->tripA->update(['attendant_id' => null]);
+        $this->actingAs($this->dispatcherA)->get(route('handover.index'))->assertSee(route('handover.verify', $this->event));
+        $this->actingAs($this->dispatcherA)->post(route('handover.verify', $this->event), ['pin' => $this->pin($this->guardianA)])
+            ->assertSessionHasNoErrors();
+    }
+
+    public function test_dispatch_can_release_an_open_unattended_case_while_an_attendant_is_working(): void
+    {
+        $this->actingAs($this->attendantA)->post(route('handover.unattended', $this->event))->assertSessionHas('status');
+
+        $this->actingAs($this->dispatcherA)->post(route('handover.verify', $this->event), ['pin' => $this->pin($this->guardianA)])
+            ->assertSessionHasNoErrors();
+        $this->assertSame(BoardingEvent::HANDOVER_VERIFIED, $this->event->fresh()->handover_status);
+    }
+
+    public function test_a_pin_and_a_pickup_person_together_are_rejected(): void
+    {
+        $this->verify(['pin' => $this->wrongPin($this->guardianA), 'authorized_pickup_id' => $this->approvedPickup($this->studentA)->id])
+            ->assertSessionHasErrors('pin');
+
+        $this->assertNull($this->event->fresh()->dropped_off_at);
+        $this->assertSame(0, (int) $this->guardianA->fresh()->failed_pin_attempts);
+    }
+
+    public function test_a_pin_lock_alert_cannot_be_resolved_by_hand_while_the_lock_is_on(): void
+    {
+        foreach (range(1, 3) as $try) {
+            $this->verify(['pin' => $this->wrongPin($this->guardianA)]);
+        }
+        $alert = Alert::where('type', Alert::TYPE_PIN_LOCK)->sole();
+
+        $this->actingAs($this->dispatcherA)->get(route('alerts.index'))->assertDontSee(route('alerts.resolve', $alert));
+        $this->actingAs($this->dispatcherA)->post(route('alerts.resolve', $alert))->assertSessionHasErrors('alert');
+        $this->assertSame(Alert::STATUS_OPEN, $alert->fresh()->status);
+
+        // With the lock off the alert is an ordinary one again.
+        $this->guardianA->update(['pin_locked' => false]);
+        $this->actingAs($this->dispatcherA)->post(route('alerts.resolve', $alert))->assertSessionHasNoErrors();
+        $this->assertSame(Alert::STATUS_RESOLVED, $alert->fresh()->status);
+    }
+
     private function verify(array $data, ?BoardingEvent $event = null)
     {
+
         return $this->actingAs($this->attendantA)->post(route('handover.verify', $event ?? $this->event), $data);
     }
 
