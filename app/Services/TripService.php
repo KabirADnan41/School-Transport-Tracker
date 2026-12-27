@@ -27,6 +27,7 @@ class TripService
     public function __construct(
         private DelayCauseAnalyzer $analyzer,
         private NotificationService $notifier,
+        private ReconciliationService $reconciliation,
     ) {}
 
     /**
@@ -153,13 +154,34 @@ class TripService
         $trip->update(['status' => Trip::STATUS_IN_PROGRESS, 'started_at' => $at ?? now()]);
     }
 
+    /**
+     * Close a running trip. It stays open while the head count does not reconcile (SRS F13).
+     */
     public function completeTrip(Trip $trip, ?CarbonInterface $at = null): void
     {
-        if (! $trip->canClose()) {
-            throw new DomainException('Mark every stop as reached before ending the trip.');
+        $mismatch = DB::transaction(function () use ($trip, $at) {
+            // Locked so no child can board between the head count and the close.
+            $locked = Trip::query()->lockForUpdate()->findOrFail($trip->id);
+
+            if (! $locked->canClose()) {
+                throw new DomainException('Mark every stop as reached before ending the trip.');
+            }
+
+            $mismatch = $this->reconciliation->reconcile($locked, closing: true);
+
+            if ($mismatch === null) {
+                $locked->update(['status' => Trip::STATUS_COMPLETED, 'ended_at' => $at ?? now()]);
+            }
+
+            return $mismatch;
+        });
+
+        // Thrown after the commit: inside the transaction it would roll the alert back.
+        if ($mismatch !== null) {
+            throw new DomainException("Trip not closed. {$mismatch} The attendant or dispatcher must record each drop-off, then end the trip again.");
         }
 
-        $trip->update(['status' => Trip::STATUS_COMPLETED, 'ended_at' => $at ?? now()]);
+        $trip->refresh();
     }
 
     /**

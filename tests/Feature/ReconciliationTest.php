@@ -1,0 +1,361 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Alert;
+use App\Models\BoardingEvent;
+use App\Models\Guardian;
+use App\Models\Notification;
+use App\Models\Provider;
+use App\Models\Route;
+use App\Models\Stop;
+use App\Models\Student;
+use App\Models\Trip;
+use App\Models\User;
+use App\Models\Vehicle;
+use App\Services\HandoverService;
+use DomainException;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
+
+/**
+ * SRS F13: Head-count reconciliation. The children dropped off must be the children
+ * who boarded; on a mismatch the trip cannot be closed and a missing-child alert
+ * lists the unaccounted children.
+ */
+class ReconciliationTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private Provider $provider;
+    private User $dispatcher;
+    private User $attendant;
+    private User $driver;
+    private Route $route;
+    private Stop $stop;
+    private Trip $trip;
+    private Student $arif;
+    private Student $bina;
+    private Guardian $arifGuardian;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->provider = Provider::create(['name' => 'Alpha Transport', 'type' => 'school', 'is_active' => true]);
+        $this->dispatcher = $this->makeUser(User::ROLE_DISPATCHER, 'Dana Dispatch');
+        $this->attendant = $this->makeUser(User::ROLE_ATTENDANT, 'Amy Attendant');
+        $this->driver = $this->makeUser(User::ROLE_DRIVER, 'Dan Driver');
+
+        $this->stop = Stop::create(['provider_id' => $this->provider->id, 'name' => 'Lalmatia', 'latitude' => 23.758, 'longitude' => 90.368]);
+        $this->route = Route::create(['provider_id' => $this->provider->id, 'name' => 'Dhanmondi Line', 'monthly_fee' => 3500, 'is_active' => true]);
+
+        $vehicle = Vehicle::create([
+            'provider_id' => $this->provider->id,
+            'registration_number' => 'DHAKA-11-2345',
+            'capacity' => 30,
+            'fitness_expiry_date' => now()->addYear()->toDateString(),
+            'status' => Vehicle::STATUS_ACTIVE,
+        ]);
+
+        $this->trip = Trip::create([
+            'provider_id' => $this->provider->id,
+            'route_id' => $this->route->id,
+            'vehicle_id' => $vehicle->id,
+            'driver_id' => $this->driver->id,
+            'attendant_id' => $this->attendant->id,
+            'trip_date' => today(),
+            'shift' => Trip::SHIFT_AFTERNOON,
+            'status' => Trip::STATUS_IN_PROGRESS,
+            'started_at' => now()->subMinutes(30),
+        ]);
+        $this->trip->tripStops()->create(['stop_id' => $this->stop->id, 'stop_order' => 1, 'arrived_at' => now()->subMinutes(5)]);
+
+        $this->arif = $this->makeStudent('Arif Ahmed');
+        $this->bina = $this->makeStudent('Bina Karim');
+
+        $guardianUser = $this->makeUser(User::ROLE_GUARDIAN, 'Gina Guardian');
+        $this->arifGuardian = Guardian::create(['user_id' => $guardianUser->id, 'provider_id' => $this->provider->id]);
+        $this->arifGuardian->students()->attach($this->arif);
+    }
+
+    public function test_trip_cannot_be_closed_while_a_boarded_child_has_no_drop_off_and_alert_is_kept(): void
+    {
+        $this->board($this->arif, dropped: true);
+        $this->board($this->bina);
+
+        $this->actingAs($this->driver)
+            ->from(route('trips.drive', $this->trip))
+            ->post(route('trips.complete', $this->trip))
+            ->assertRedirect(route('trips.drive', $this->trip))
+            ->assertSessionHasErrors('trip');
+
+        $this->assertSame(Trip::STATUS_IN_PROGRESS, $this->trip->fresh()->status);
+        $this->assertNull($this->trip->fresh()->ended_at);
+
+        // The alert is committed even though the close was refused.
+        $alert = $this->mismatchAlerts()->sole();
+        $this->assertSame(Alert::STATUS_OPEN, $alert->status);
+        $this->assertSame(Alert::SEVERITY_CRITICAL, $alert->severity);
+        $this->assertStringContainsString('Bina Karim', $alert->message);
+        $this->assertStringNotContainsString('Arif Ahmed', $alert->message);
+
+        $this->assertSame(1, Notification::where('user_id', $this->dispatcher->id)->where('type', 'headcount_mismatch')->count());
+        $this->assertSame(0, Notification::where('user_id', $this->arifGuardian->user_id)->count());
+
+        $this->actingAs($this->dispatcher)->get(route('alerts.index'))->assertOk()->assertSee('Missing child')->assertSee('Bina Karim');
+    }
+
+    public function test_refusal_is_shown_on_both_pages_with_an_end_trip_button(): void
+    {
+        $this->board($this->bina);
+
+        foreach ([[$this->driver, 'trips.drive'], [$this->attendant, 'trips.show']] as [$user, $page]) {
+            $this->actingAs($user)
+                ->from(route($page, $this->trip))
+                ->followingRedirects()
+                ->post(route('trips.complete', $this->trip))
+                ->assertOk()
+                ->assertSee('Trip not closed')
+                ->assertSee('Bina Karim')
+                ->assertSee('End trip');
+        }
+
+        $this->assertSame(1, $this->mismatchAlerts()->count());
+    }
+
+    public function test_same_count_but_different_children_is_still_a_mismatch(): void
+    {
+        $this->board($this->arif); // boarded, never dropped off
+        $this->event($this->bina, [ // dropped off, never boarded
+            'boarding_status' => BoardingEvent::BOARDING_ABSENT,
+            'handover_status' => BoardingEvent::HANDOVER_VERIFIED,
+            'dropped_off_at' => now(),
+        ]);
+
+        $this->endTrip()->assertSessionHasErrors('trip');
+
+        $message = $this->mismatchAlerts()->sole()->message;
+        $this->assertStringContainsString('Arif Ahmed', $message);
+        $this->assertStringContainsString('never boarded: Bina Karim.', $message);
+        $this->assertSame(Trip::STATUS_IN_PROGRESS, $this->trip->fresh()->status);
+    }
+
+    public function test_one_open_alert_is_refreshed_then_resolved_and_the_trip_closes(): void
+    {
+        $arif = $this->board($this->arif);
+
+        $this->endTrip()->assertSessionHasErrors('trip');
+        $alert = $this->mismatchAlerts()->sole();
+        $alert->acknowledge();
+
+        // A child boarding after the refusal is added to the same alert.
+        $this->actingAs($this->attendant)->post(route('handover.board', [$this->trip, $this->bina]))->assertSessionHas('status');
+        $this->endTrip()->assertSessionHasErrors('trip');
+        $this->assertStringContainsString('Bina Karim', $this->mismatchAlerts()->sole()->message);
+
+        $this->handOver($arif);
+        $alert = $this->mismatchAlerts()->sole();
+        $this->assertStringNotContainsString('Arif Ahmed', $alert->message);
+        $this->assertSame(Alert::STATUS_ACKNOWLEDGED, $alert->status);
+
+        $this->handOver(BoardingEvent::where('student_id', $this->bina->id)->sole());
+        $this->assertSame(Alert::STATUS_RESOLVED, $this->mismatchAlerts()->sole()->status);
+
+        $this->endTrip()->assertSessionHas('status', 'Trip completed.');
+        $this->assertSame(Trip::STATUS_COMPLETED, $this->trip->fresh()->status);
+    }
+
+    public function test_dispatchers_are_told_about_a_newly_missing_child_but_not_on_every_retry(): void
+    {
+        $sent = fn () => Notification::where('user_id', $this->dispatcher->id)->where('type', 'headcount_mismatch')->count();
+        $arif = $this->board($this->arif);
+        $this->endTrip();
+        $this->endTrip();
+        $this->assertSame(1, $sent());
+
+        // Bina boards after the refusal, and the handover silently refreshes the alert before the retry.
+        $this->actingAs($this->attendant)->post(route('handover.board', [$this->trip, $this->bina]));
+        $this->handOver($arif);
+        $this->assertSame(1, $sent());
+
+        $this->endTrip();
+        $this->endTrip();
+        $this->assertSame(2, $sent());
+    }
+
+    public function test_manually_resolving_the_alert_does_not_unblock_the_trip(): void
+    {
+        $this->board($this->arif);
+        $this->endTrip();
+        $this->mismatchAlerts()->sole()->resolve();
+
+        $this->endTrip()->assertSessionHasErrors('trip');
+
+        $this->assertSame(1, $this->mismatchAlerts()->where('status', Alert::STATUS_OPEN)->count());
+        $this->assertSame(Trip::STATUS_IN_PROGRESS, $this->trip->fresh()->status);
+    }
+
+    public function test_open_unattended_case_blocks_closing_until_handover(): void
+    {
+        $event = $this->board($this->arif);
+        $this->actingAs($this->attendant)->post(route('handover.unattended', $event))->assertSessionHas('status');
+
+        $this->endTrip()->assertSessionHasErrors('trip');
+        $this->assertStringContainsString('Arif Ahmed', $this->mismatchAlerts()->sole()->message);
+
+        $this->handOver($event);
+        $this->endTrip()->assertSessionHas('status');
+        $this->assertSame(Trip::STATUS_COMPLETED, $this->trip->fresh()->status);
+    }
+
+    public function test_absent_and_pending_children_do_not_block_and_no_alert_is_raised(): void
+    {
+        $arif = $this->board($this->arif);
+        $this->event($this->bina, ['boarding_status' => BoardingEvent::BOARDING_ABSENT]);
+        $this->event($this->makeStudent('Chitra Das'), []);
+
+        $this->handOver($arif); // a handover alone never creates a mismatch alert
+        $this->assertSame(0, $this->mismatchAlerts()->count());
+
+        $this->endTrip()->assertSessionHas('status');
+        $this->assertSame(Trip::STATUS_COMPLETED, $this->trip->fresh()->status);
+        $this->assertSame(0, $this->mismatchAlerts()->count());
+    }
+
+    public function test_boarding_rechecks_trip_status_under_lock(): void
+    {
+        $stale = Trip::find($this->trip->id);
+        Trip::whereKey($this->trip->id)->update(['status' => Trip::STATUS_COMPLETED]);
+
+        $this->expectException(DomainException::class);
+        app(HandoverService::class)->markBoardedOnVan($stale, $this->arif, $this->attendant);
+    }
+
+    public function test_guardian_never_sees_another_childs_name_in_trip_alerts(): void
+    {
+        $this->board($this->arif, dropped: true);
+        $event = $this->board($this->bina);
+        $this->actingAs($this->attendant)->post(route('handover.unattended', $event));
+        $this->endTrip();
+        $this->flushSession(); // drop the dispatcher's flashed refusal
+
+        $this->actingAs($this->arifGuardian->user)->get(route('trips.show', $this->trip))
+            ->assertOk()
+            ->assertDontSee('Bina Karim');
+
+        $this->actingAs($this->dispatcher)->get(route('trips.show', $this->trip))->assertSee('Bina Karim');
+    }
+
+    public function test_morning_drop_off_is_recorded_per_child_from_the_arrival_page(): void
+    {
+        $this->trip->update(['shift' => Trip::SHIFT_MORNING]);
+        $arif = $this->board($this->arif);
+        $bina = $this->board($this->bina);
+
+        $this->actingAs($this->attendant)->get(route('trips.show', $this->trip))->assertSee(route('trips.arrival', $this->trip));
+
+        $this->actingAs($this->attendant)->get(route('trips.arrival', $this->trip))
+            ->assertOk()
+            ->assertSee('Arif Ahmed')
+            ->assertSee(route('handover.verify', $arif))
+            ->assertSee(route('handover.verify', $bina))
+            ->assertSee("confirm('Record that Arif Ahmed has left the van?')", false);
+
+        // Opening the page records nothing, and an empty form is refused.
+        $this->assertNull($arif->fresh()->dropped_off_at);
+        $this->actingAs($this->attendant)->post(route('handover.verify', $arif), [])->assertSessionHasErrors('handover_note');
+
+        $this->handOver($arif);
+        $this->assertNull($bina->fresh()->dropped_off_at);
+        $this->endTrip()->assertSessionHasErrors('trip');
+
+        $this->handOver($bina);
+        $this->actingAs($this->attendant)->get(route('trips.arrival', $this->trip))->assertSee('Everyone who boarded is accounted for');
+        $this->endTrip()->assertSessionHas('status');
+    }
+
+    public function test_arrival_page_is_limited_to_the_trips_attendant_and_the_providers_dispatcher(): void
+    {
+        $this->actingAs($this->dispatcher)->get(route('trips.arrival', $this->trip))->assertOk();
+
+        $others = [
+            $this->makeUser(User::ROLE_ATTENDANT, 'Eve Attendant'),
+            $this->makeUser(User::ROLE_ADMIN, 'Alice Admin'),
+            $this->driver,
+            $this->arifGuardian->user,
+        ];
+        foreach ($others as $user) {
+            $this->actingAs($user)->get(route('trips.arrival', $this->trip))->assertForbidden();
+        }
+
+        $this->provider = Provider::create(['name' => 'Beta Transport', 'type' => 'school', 'is_active' => true]);
+        foreach ([User::ROLE_DISPATCHER, User::ROLE_ATTENDANT] as $role) {
+            $this->actingAs($this->makeUser($role, "Foreign {$role}"))->get(route('trips.arrival', $this->trip))->assertNotFound();
+        }
+    }
+
+    private function endTrip()
+    {
+        return $this->actingAs($this->dispatcher)->post(route('trips.complete', $this->trip));
+    }
+
+    private function handOver(BoardingEvent $event): void
+    {
+        $this->actingAs($this->attendant)
+            ->post(route('handover.verify', $event), ['handover_note' => 'Received at the gate'])
+            ->assertSessionHas('status');
+    }
+
+    private function board(Student $student, bool $dropped = false): BoardingEvent
+    {
+        return $this->event($student, [
+            'boarding_status' => BoardingEvent::BOARDING_BOARDED,
+            'boarded_at' => now(),
+        ] + ($dropped ? ['handover_status' => BoardingEvent::HANDOVER_VERIFIED, 'dropped_off_at' => now()] : []));
+    }
+
+    private function event(Student $student, array $attributes): BoardingEvent
+    {
+        return BoardingEvent::create($attributes + [
+            'trip_id' => $this->trip->id,
+            'student_id' => $student->id,
+            'stop_id' => $this->stop->id,
+            'boarding_status' => BoardingEvent::BOARDING_PENDING,
+            'handover_status' => BoardingEvent::HANDOVER_PENDING,
+        ]);
+    }
+
+    private function mismatchAlerts()
+    {
+        return Alert::where('trip_id', $this->trip->id)->where('type', 'headcount_mismatch');
+    }
+
+    private function makeStudent(string $name): Student
+    {
+        return Student::create([
+            'provider_id' => $this->provider->id,
+            'route_id' => $this->route->id,
+            'stop_id' => $this->stop->id,
+            'name' => $name,
+            'grade' => '5',
+            'status' => Student::STATUS_ACTIVE,
+        ]);
+    }
+
+    private function makeUser(string $role, string $name): User
+    {
+        static $n = 0;
+        $n++;
+
+        return User::create([
+            'provider_id' => $this->provider->id,
+            'name' => $name,
+            'email' => "user{$n}@test.example",
+            'phone' => '017'.random_int(10000000, 99999999),
+            'password' => 'password',
+            'role' => $role,
+            'is_active' => true,
+        ]);
+    }
+}

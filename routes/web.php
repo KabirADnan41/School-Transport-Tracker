@@ -116,6 +116,7 @@ Route::middleware('auth')->group(function () {
         Route::post('absences/{absence}/cancel', [AbsenceRequestController::class, 'cancel'])->name('absences.cancel');
     });
     Route::middleware('role:attendant,dispatcher')->group(function () {
+        Route::get('trips/{trip}/arrival', [TripController::class, 'arrival'])->name('trips.arrival');
         Route::get('handover', [HandoverController::class, 'index'])->name('handover.index');
         Route::post('handover/{boardingEvent}/verify', [HandoverController::class, 'verify'])->name('handover.verify');
         Route::post('handover/{boardingEvent}/unattended', [HandoverController::class, 'markUnattended'])->name('handover.unattended');

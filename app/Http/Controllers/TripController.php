@@ -3,9 +3,12 @@
 namespace App\Http\Controllers;
 
 use App\Models\Alert;
+use App\Models\AuthorizedPickup;
+use App\Models\BoardingEvent;
 use App\Models\Student;
 use App\Models\Trip;
 use App\Models\User;
+use App\Services\ReconciliationService;
 use App\Services\TripProgressService;
 use App\Services\TripService;
 use Carbon\CarbonImmutable;
@@ -47,7 +50,10 @@ class TripController extends Controller
         $trip->load(['route', 'vehicle', 'driver', 'attendant', 'checklist', 'tripStops.stop']);
         $trip->tripStops->each->setRelation('trip', $trip);
 
-        $alerts = $trip->alerts()->with('tripStop.stop')->latest()->get();
+        // Guardians get delay alerts only: safety alerts name other families' children.
+        $alerts = $trip->alerts()
+            ->when($user->hasRole(User::ROLE_GUARDIAN), fn ($q) => $q->whereIn('type', [Alert::TYPE_DELAY, Alert::TYPE_LATE_START]))
+            ->with('tripStop.stop')->latest()->get();
 
         // The roster is for staff only; guardians do not see other children.
         // Students suspended for unpaid dues are not on the trip: they are left off the
@@ -72,6 +78,34 @@ class TripController extends Controller
             'roster' => $roster,
             'suspendedStudents' => $suspendedStudents,
             'canOperate' => $trip->canBeOperatedBy($user),
+        ]);
+    }
+
+    /** SRS F13: the head count, with a per-child drop-off at the destination on morning runs. */
+    public function arrival(Request $request, Trip $trip, ReconciliationService $reconciliation): View
+    {
+        $user = $request->user();
+        abort_unless($trip->provider_id === $user->provider_id, 404);
+        abort_unless($user->hasRole(User::ROLE_DISPATCHER) || $user->id === $trip->attendant_id, 403);
+
+        $trip->load(['route', 'vehicle']);
+        $result = $reconciliation->check($trip);
+
+        return view('attendant.arrival', $result + [
+            'trip' => $trip,
+            'boardedCount' => $trip->boardingEvents()->where('boarding_status', BoardingEvent::BOARDING_BOARDED)->count(),
+            'droppedOff' => $trip->boardingEvents()
+                ->where('handover_status', BoardingEvent::HANDOVER_VERIFIED)
+                ->whereNotNull('dropped_off_at')
+                ->with('student')
+                ->orderBy('dropped_off_at')
+                ->get(),
+            'approvedPickups' => AuthorizedPickup::query()
+                ->whereIn('student_id', $result['unaccounted']->pluck('student_id'))
+                ->where('approval_status', AuthorizedPickup::STATUS_APPROVED)
+                ->orderBy('name')
+                ->get()
+                ->groupBy('student_id'),
         ]);
     }
 

@@ -21,13 +21,15 @@ use Illuminate\Validation\ValidationException;
  */
 class HandoverService
 {
-    public function __construct(private NotificationService $notifier) {}
+    public function __construct(private NotificationService $notifier, private ReconciliationService $reconciliation) {}
 
     public function markUnattended(BoardingEvent $event, User $actor, ?string $note = null): BoardingEvent
     {
         $cleanNote = $note !== null && trim($note) !== '' ? trim($note) : null;
 
         return DB::transaction(function () use ($event, $actor, $cleanNote) {
+            // Trip row first, then the child's record: the same order everywhere, so no deadlocks.
+            $this->lockTrip($event->trip_id);
             $locked = BoardingEvent::query()->lockForUpdate()->findOrFail($event->id);
             $locked->loadMissing(['trip.route', 'student.stop', 'stop']);
             $trip = $locked->trip;
@@ -110,6 +112,7 @@ class HandoverService
         $cleanNote = $note !== null && trim($note) !== '' ? trim($note) : null;
 
         return DB::transaction(function () use ($event, $actor, $pickup, $cleanNote) {
+            $trip = $this->lockTrip($event->trip_id);
             $locked = BoardingEvent::query()->lockForUpdate()->findOrFail($event->id);
             $locked->loadMissing(['trip.route', 'student', 'stop']);
 
@@ -155,6 +158,8 @@ class HandoverService
                 ->get()
                 ->each->resolve();
 
+            $this->reconciliation->reconcile($trip);
+
             if ($wasUnattended) {
                 $recipientSummary = $pickup
                     ? "{$pickup->name} ({$pickup->relation})".($cleanNote ? " — {$cleanNote}" : '')
@@ -188,10 +193,6 @@ class HandoverService
      */
     public function markBoardedOnVan(Trip $trip, Student $student, User $actor): BoardingEvent
     {
-        if ($trip->status !== Trip::STATUS_IN_PROGRESS) {
-            throw new DomainException('Start the trip before boarding students onto the van.');
-        }
-
         if ((int) $student->provider_id !== (int) $trip->provider_id || (int) $student->route_id !== (int) $trip->route_id) {
             throw new DomainException('This student is not assigned to this route.');
         }
@@ -201,6 +202,13 @@ class HandoverService
         }
 
         return DB::transaction(function () use ($trip, $student, $actor) {
+            // Status is read under the lock: the trip may have been closed since the page was loaded.
+            $trip = $this->lockTrip($trip->id);
+
+            if ($trip->status !== Trip::STATUS_IN_PROGRESS) {
+                throw new DomainException('Start the trip before boarding students onto the van.');
+            }
+
             $event = BoardingEvent::query()
                 ->where('trip_id', $trip->id)
                 ->where('student_id', $student->id)
@@ -236,5 +244,10 @@ class HandoverService
                 'boarded_at' => now(),
             ]);
         });
+    }
+
+    private function lockTrip(int $tripId): Trip
+    {
+        return Trip::query()->lockForUpdate()->findOrFail($tripId);
     }
 }

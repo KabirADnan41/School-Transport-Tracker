@@ -481,3 +481,30 @@ Branch `work/f19-route-changes` (base `8f0fba0`).
 - F4 student enrolment/transfer does not count reserved seats (and does not lock the route), so it can take a promised seat; the change is then blocked at apply time.
 - Deleting a route or stop still cascades away its requests (existing schema).
 - Independent review (§27) not yet run.
+---
+
+## 2026-12-28: F13 head-count reconciliation (SRS R5), branch `work/f13-reconciliation`, base `8f0fba0`
+
+Changes
+- `ReconciliationService`: `check()` compares boarding records per child (not counts): boarded without a verified drop-off (open unattended cases included), and dropped off but never boarded. `reconcile()` keeps at most one non-resolved `headcount_mismatch` alert per trip.
+- `TripService::completeTrip` (the only place that sets `completed`): locks the trip, reconciles, commits, then throws outside the transaction so the alert survives the refusal.
+- `HandoverService`: trip row locked before the child's record in all three writes; `markBoardedOnVan` re-reads status under the lock; a handover refreshes or resolves an existing alert.
+- New `GET trips/{trip}/arrival` (trip's attendant or provider's dispatcher): unaccounted list; on morning trips a per-child drop-off form posting to the existing `handover.verify`.
+- `TripController::show`: guardians now see only delay and late-start alerts. Before this, unattended-drop alerts showed other families' children's names to guardians.
+
+Decisions
+- A new alert and a dispatcher notification come only from an attempt to close the trip; children on the van mid-trip are normal. Dispatchers are notified once per new alert or new list of names. Guardians are not notified (SRS F13 does not ask).
+- `Trip::canClose()` unchanged, so End trip stays clickable and shows the refusal.
+- No drop-all button, no prefilled drop-off note.
+
+Verification (focused PHPUnit, SQLite, one at a time)
+- `ReconciliationTest` 12/12 (failed before implementation). `TripScheduling` 16, `TripGeneration` 31 (constructor updated), `LiveTracking` 20, `PreTripChecklist` 9, `MonthlyBilling` 17, `IncidentReporting` 5, `Holiday` 20: all pass.
+- `UnattendedDropTest` 6/7: `test_role_authorization_and_tenant_isolation` fails on the base code too (the attendant's flash message carries into the next request in the test).
+- Gitleaks on the branch commit: no leaks.
+
+Not verified / limitations
+- No independent review yet. Row locks not exercised on MySQL. No browser check.
+- Until F11 exists, a trip with no boarding records closes (nothing boarded).
+- A "dropped off but never boarded" record has no correction screen, so that trip stays open. No current code path creates one.
+- A dispatcher can resolve the alert by hand; the trip stays blocked and the next End trip raises a new one.
+- Deleting a student (F4) still cascades their boarding records, which would remove them from the head count.

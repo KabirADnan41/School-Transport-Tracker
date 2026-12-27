@@ -35,6 +35,7 @@
                 @endif
                 @if (auth()->user()->hasRole(\App\Models\User::ROLE_ATTENDANT, \App\Models\User::ROLE_DISPATCHER))
                     <a href="{{ route('handover.index', ['trip' => $trip->id]) }}" class="rounded-lg border border-gray-300 px-4 py-2 text-sm font-semibold hover:bg-gray-100">Handover &amp; exceptions</a>
+                    <a href="{{ route('trips.arrival', $trip) }}" class="rounded-lg border border-gray-300 px-4 py-2 text-sm font-semibold hover:bg-gray-100">Arrival &amp; head count</a>
                 @endif
                 @if (auth()->user()->hasRole(\App\Models\User::ROLE_DRIVER, \App\Models\User::ROLE_ATTENDANT, \App\Models\User::ROLE_DISPATCHER))
                     <a href="{{ route('incidents.create', ['trip' => $trip->id]) }}" class="rounded-lg border border-gray-300 px-4 py-2 text-sm font-semibold hover:bg-gray-100">Report incident</a>
@@ -150,7 +151,7 @@
 
     @if ($alerts->isNotEmpty())
         <section class="rounded-xl bg-white p-6 shadow">
-            <h2 class="font-semibold">Delay alerts</h2>
+            <h2 class="font-semibold">Alerts</h2>
             <div class="mt-3 divide-y divide-gray-100">
                 @foreach ($alerts as $alert)
                     <article class="py-4 first:pt-0 last:pb-0">

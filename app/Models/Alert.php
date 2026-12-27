@@ -14,6 +14,7 @@ class Alert extends Model
     public const TYPE_LATE_START = 'late_start';
     public const TYPE_VEHICLE_UNFIT = 'vehicle_unfit';
     public const TYPE_UNATTENDED_DROP = 'unattended_drop';
+    public const TYPE_HEADCOUNT_MISMATCH = 'headcount_mismatch';
 
     public const SEVERITY_MINOR = 'minor';
     public const SEVERITY_MAJOR = 'major';
