@@ -212,7 +212,7 @@ php artisan test
 php artisan test --filter=BoardingAttendanceTest
 ```
 
-Latest recorded result: 333 tests, 1955 assertions, on MySQL 8.0.46 at commit `1fe0a3d`.
+Latest recorded result: 333 tests, 1955 assertions, on MySQL 8.0.46 at commit `1fe0a3d`. On the default SQLite setup one test is skipped (332 pass).
 
 ### Testing against MySQL
 
