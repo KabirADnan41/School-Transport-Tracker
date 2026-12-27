@@ -527,3 +527,46 @@ Not verified / limitations
 - Boarding insert retries on InnoDB deadlock; student delete check+delete is one locked transaction.
 - Head-count notification dedup is scoped to the provider's dispatchers; alert title length capped.
 - One failing route change no longer stops the daily apply run.
+
+---
+
+## 2026-12-28 · F11 Boarding attendance (SRS R5) · branch `feature/f11-completion` (local only)
+
+**Changes**
+- `HandoverService::markAttendance` (new): boarded / absent / no-show with all rules; `markBoardedOnVan` now delegates to it, so the handover page's "Mark on van" also notifies guardians.
+- `BoardingController` (was a stub), view `attendant/stop` (was a stub), explicit routes `boarding.index` (attendant, dispatcher) and `boarding.mark` (attendant) replacing `Route::resource('boarding')`.
+- `BoardingEvent`: `BOARDING_NO_SHOW` and `BOARDING_MARKS`. No migration (column is `string(20)`).
+- `trips/show`: "Boarding" link. Test: `tests/Feature/BoardingAttendanceTest.php`.
+
+**Decisions**
+- Guardians are notified only when the mark changes; a change is labelled "Correction:". Corrections only while handover is pending.
+- Trip row is locked during a mark, serialising first-time marks (no boarding row exists to lock); 3 attempts on deadlock.
+- Suspended children are never boarded; inactive children are now refused too (direct POST could board them before). Either can still be corrected off the van.
+- Arrival at the stop is not required to mark (afternoon trips board at school). Planned absence (pending or approved row covering the trip date) is a hint only.
+- "No drop-off without boarding" was already enforced by F15's `recordFinalHandover` / `markUnattended`; tests added, code unchanged.
+
+**Verification** (PHP 8.3, SQLite)
+- BoardingAttendanceTest 13/13; LiveTracking 20/20, MonthlyBilling 17/17, PreTripChecklist 9/9, TripScheduling 16/16.
+- UnattendedDropTest 6/7: `test_role_authorization_and_tenant_isolation` (line 318) fails identically on base `8f0fba0`; not changed here.
+- Not run: full suite, browser, MySQL (so the row locking is untested), independent §27 review.
+
+**Limitations**
+- A child whose stop is not on the trip is only listed by name (use the handover page to put them on the van).
+- F13 head count and trip-close blocking are not part of this change.
+
+---
+
+## 2026-12-28 · F11 review fixes · branch `feature/f11-completion` (local only)
+
+**Changes**
+- HIGH (child safety), `HandoverService::markAttendance`: boarded -> absent/no-show is now a dispatcher-only correction. The assigned attendant is refused with "call dispatch"; dispatch can make no other mark. `boarded_at` is no longer erased, `attendant_id` stays the marking attendant, dispatchers get a `boarding_corrected` notification naming who did it, guardians get "Correction:" as before.
+- `boarding.mark` now admits dispatchers (controller and service limit them to that correction); `attendant/stop` shows dispatch the Absent/No-show buttons for boarded children and tells the attendant to call dispatch.
+- Planned-absence hint matches `status = 'active'` with `whereDate` range (F12 writes only active/cancelled); test no longer inserts `pending`.
+- LOW: a child already marked stays on that trip's roster, under the marked stop, if moved to another route mid-trip, and can still be marked there.
+
+**Verification** (SQLite): BoardingAttendanceTest 17/17 (146 assertions; 7 of the new/updated tests failed before the fix). UnattendedDropTest 6/7: the same line 318 failure as on base `8f0fba0`. Not run: full suite, browser, MySQL, independent §27 review.
+
+**Limitations**
+- A boarded child whose stop is not on the trip is listed by name only, so dispatch has no correction button for them.
+- Corrections are only possible while the trip is in progress and handover is pending.
+- At merge with F12, `AbsenceRequest::effectiveOn()` should replace the inline absence query.

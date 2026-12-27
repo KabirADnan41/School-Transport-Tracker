@@ -15,6 +15,14 @@ class BoardingEvent extends Model
     public const BOARDING_PENDING = 'pending';
     public const BOARDING_BOARDED = 'boarded';
     public const BOARDING_ABSENT = 'absent';
+    public const BOARDING_NO_SHOW = 'no_show';
+
+    /** What an attendant can mark a child as (F11), with the label shown to people. */
+    public const BOARDING_MARKS = [
+        self::BOARDING_BOARDED => 'Boarded',
+        self::BOARDING_ABSENT => 'Absent',
+        self::BOARDING_NO_SHOW => 'No-show',
+    ];
 
     public const HANDOVER_PENDING = 'pending';
     public const HANDOVER_VERIFIED = 'verified';

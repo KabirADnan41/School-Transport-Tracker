@@ -34,6 +34,7 @@
                     <a href="{{ route('trips.checklist.index', $trip) }}" class="rounded-lg border border-gray-300 px-4 py-2 text-sm font-semibold hover:bg-gray-100">Safety checklist</a>
                 @endif
                 @if (auth()->user()->hasRole(\App\Models\User::ROLE_ATTENDANT, \App\Models\User::ROLE_DISPATCHER))
+                    <a href="{{ route('boarding.index', ['trip' => $trip->id]) }}" class="rounded-lg border border-gray-300 px-4 py-2 text-sm font-semibold hover:bg-gray-100">Boarding</a>
                     <a href="{{ route('handover.index', ['trip' => $trip->id]) }}" class="rounded-lg border border-gray-300 px-4 py-2 text-sm font-semibold hover:bg-gray-100">Handover &amp; exceptions</a>
                     <a href="{{ route('trips.arrival', $trip) }}" class="rounded-lg border border-gray-300 px-4 py-2 text-sm font-semibold hover:bg-gray-100">Arrival &amp; head count</a>
                 @endif

@@ -187,26 +187,42 @@ class HandoverService
         });
     }
 
-    /**
-     * Allow an attendant on an active trip to mark a route student as boarded on the van
-     * when boarding records have not yet been initialized for the trip.
-     */
+    /** The handover page's "Mark on van": the same mark, rules and notification as F11 boarding. */
     public function markBoardedOnVan(Trip $trip, Student $student, User $actor): BoardingEvent
     {
-        if ((int) $student->provider_id !== (int) $trip->provider_id || (int) $student->route_id !== (int) $trip->route_id) {
+        return $this->markAttendance($trip, $student, $actor, BoardingEvent::BOARDING_BOARDED);
+    }
+
+    /**
+     * SRS F11: record a child as boarded, absent or no-show and tell the guardians.
+     * Repeating the current mark changes and sends nothing; a different mark is a
+     * correction, allowed only while handover is still pending. Taking a boarded child
+     * off the van is dispatch's correction alone, and dispatch makes no other mark.
+     * A child already marked stays on this trip even if moved to another route.
+     *
+     * @param  string  $status  a key of BoardingEvent::BOARDING_MARKS
+     */
+    public function markAttendance(Trip $trip, Student $student, User $actor, string $status): BoardingEvent
+    {
+        $boarding = $status === BoardingEvent::BOARDING_BOARDED;
+
+        if ((int) $student->provider_id !== (int) $trip->provider_id) {
             throw new DomainException('This student is not assigned to this route.');
         }
 
-        if ($student->isSuspended()) {
+        if ($boarding && $student->isSuspended()) {
             throw new DomainException('Suspended students cannot board the van.');
         }
 
-        return DB::transaction(function () use ($trip, $student, $actor) {
-            // Status is read under the lock: the trip may have been closed since the page was loaded.
-            $trip = $this->lockTrip($trip->id);
+        $dispatch = $actor->hasRole(User::ROLE_DISPATCHER);
 
-            if ($trip->status !== Trip::STATUS_IN_PROGRESS) {
-                throw new DomainException('Start the trip before boarding students onto the van.');
+        return DB::transaction(function () use ($trip, $student, $actor, $status, $boarding, $dispatch) {
+            // Locking the trip serialises first-time marks, which have no boarding row to lock yet.
+            // Status is read under the lock: the trip may have been closed since the page was loaded.
+            $locked = $this->lockTrip($trip->id)->load('route');
+
+            if ($locked->status !== Trip::STATUS_IN_PROGRESS) {
+                throw new DomainException('Children can only be marked while the trip is in progress.');
             }
 
             $event = BoardingEvent::query()
@@ -215,35 +231,78 @@ class HandoverService
                 ->lockForUpdate()
                 ->first();
 
-            if ($event) {
-                if ($event->boarding_status === BoardingEvent::BOARDING_BOARDED) {
-                    return $event;
-                }
+            if (! $event && (int) $student->route_id !== (int) $trip->route_id) {
+                throw new DomainException('This student is not assigned to this route.');
+            }
 
-                if ($event->handover_status !== BoardingEvent::HANDOVER_PENDING) {
-                    throw new DomainException('Handover status has already been updated for this student.');
-                }
-
-                $event->update([
-                    'boarding_status' => BoardingEvent::BOARDING_BOARDED,
-                    'boarded_at' => now(),
-                    'stop_id' => $event->stop_id ?? $student->stop_id,
-                    'attendant_id' => $actor->id,
-                ]);
-
+            if ($event?->boarding_status === $status) {
                 return $event;
             }
 
-            return BoardingEvent::create([
+            // A child who is no longer riding can only be corrected off the van, never newly added.
+            if ($student->status !== Student::STATUS_ACTIVE && ($boarding || ! $event)) {
+                throw new DomainException('This student is not riding at the moment.');
+            }
+
+            if ($event && ($event->handover_status !== BoardingEvent::HANDOVER_PENDING || $event->dropped_off_at !== null)) {
+                throw new DomainException('Handover status has already been updated for this student.');
+            }
+
+            $takenOffVan = $event?->boarding_status === BoardingEvent::BOARDING_BOARDED;
+
+            if ($takenOffVan && ! $dispatch) {
+                throw new DomainException("{$student->name} is marked as boarded. Only dispatch can correct this: call them now.");
+            }
+
+            if ($dispatch && ! $takenOffVan) {
+                throw new DomainException('Dispatch can only correct a child who is marked as boarded.');
+            }
+
+            $correction = $event && $event->boarding_status !== BoardingEvent::BOARDING_PENDING;
+
+            $event ??= new BoardingEvent([
                 'trip_id' => $trip->id,
                 'student_id' => $student->id,
-                'stop_id' => $student->stop_id,
-                'attendant_id' => $actor->id,
-                'boarding_status' => BoardingEvent::BOARDING_BOARDED,
                 'handover_status' => BoardingEvent::HANDOVER_PENDING,
-                'boarded_at' => now(),
             ]);
-        }, 3); // retried: InnoDB can deadlock two inserts that both locked a missing row
+
+            $event->fill([
+                'boarding_status' => $status,
+                // Never erased: a correction keeps the record of when the child was marked on.
+                'boarded_at' => $boarding ? now() : $event->boarded_at,
+                'stop_id' => $event->stop_id ?? $student->stop_id,
+                'attendant_id' => $dispatch ? $event->attendant_id : $actor->id,
+            ])->save();
+
+            // A correction can clear a head-count mismatch: refresh or resolve the open alert.
+            $this->reconciliation->reconcile($locked);
+
+            $happened = match ($status) {
+                BoardingEvent::BOARDING_BOARDED => 'boarded the van',
+                BoardingEvent::BOARDING_ABSENT => 'was marked absent',
+                BoardingEvent::BOARDING_NO_SHOW => 'did not show up (no-show)',
+            };
+
+            $this->notifier->send(
+                $this->notifier->guardianUsersOf([$student]),
+                "boarding_{$status}",
+                "{$student->name}: ".BoardingEvent::BOARDING_MARKS[$status],
+                ($correction ? 'Correction: ' : '')
+                    ."{$student->name} {$happened} on {$locked->route->name} ({$locked->shift}), ".now()->format('j M, g:i A').'.',
+            );
+
+            if ($takenOffVan) {
+                $this->notifier->send(
+                    $this->notifier->dispatchersOf($locked->provider_id),
+                    'boarding_corrected',
+                    "Boarding corrected: {$student->name}",
+                    "{$actor->name} changed {$student->name} from Boarded to ".BoardingEvent::BOARDING_MARKS[$status]
+                        ." on {$locked->route->name} ({$locked->shift}), ".now()->format('j M, g:i A').'.',
+                );
+            }
+
+            return $event;
+        }, attempts: 3);
     }
 
     private function lockTrip(int $tripId): Trip
