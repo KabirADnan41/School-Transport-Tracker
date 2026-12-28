@@ -10,7 +10,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Route;
 use Tests\TestCase;
 
-/** F12 and F20 are placeholders; the alert list other features depend on stays, read-only. */
+/** F20 is a placeholder; the alert list other features depend on stays, read-only. */
 class RemovedFeaturePlaceholdersTest extends TestCase
 {
     use RefreshDatabase;
@@ -27,7 +27,6 @@ class RemovedFeaturePlaceholdersTest extends TestCase
     public function test_placeholders_load_for_the_same_roles_as_before_and_offer_no_form(): void
     {
         $pages = [
-            'absences.index' => [User::ROLE_GUARDIAN, User::ROLE_DISPATCHER],
             'notices.index' => [User::ROLE_ADMIN, User::ROLE_DISPATCHER, User::ROLE_GUARDIAN],
             'notices.create' => [User::ROLE_ADMIN, User::ROLE_DISPATCHER],
         ];
@@ -45,18 +44,17 @@ class RemovedFeaturePlaceholdersTest extends TestCase
                 }
 
                 $response->assertOk()->assertSee('not implemented')
-                    ->assertDontSee('name="start_date"', false)->assertDontSee('name="body"', false);
+                    ->assertDontSee('name="body"', false);
             }
         }
     }
 
     public function test_the_submit_routes_are_gone(): void
     {
-        foreach (['absences.store', 'absences.cancel', 'notices.store', 'notifications.read', 'notifications.read-all'] as $name) {
+        foreach (['notices.store', 'notifications.read', 'notifications.read-all'] as $name) {
             $this->assertFalse(Route::has($name), $name);
         }
 
-        $this->actingAs($this->makeUser(User::ROLE_GUARDIAN))->post('/absences')->assertStatus(405);
         $this->actingAs($this->makeUser(User::ROLE_ADMIN))->post('/notices')->assertStatus(405);
     }
 
