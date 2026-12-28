@@ -16,7 +16,6 @@ use App\Models\TripStop;
 use App\Models\User;
 use App\Models\Vehicle;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 /**
@@ -376,33 +375,6 @@ class BoardingAttendanceTest extends TestCase
         $this->mark('boarded', student: $foreignStudent)->assertNotFound();
 
         $this->assertSame(0, BoardingEvent::count());
-    }
-
-    public function test_planned_absence_is_shown_as_a_hint_without_blocking(): void
-    {
-        $request = [
-            'student_id' => $this->student->id,
-            'guardian_id' => $this->guardian->id,
-            'status' => 'active',
-            'created_at' => now(),
-            'updated_at' => now(),
-        ];
-
-        // First and last day of the range both count; dates are stored as the date casts store them.
-        foreach ([[today(), today()->addDays(2)], [today()->subDays(2), today()]] as [$from, $to]) {
-            DB::table('absence_requests')->delete();
-            DB::table('absence_requests')->insert($request + ['start_date' => $from, 'end_date' => $to]);
-            $this->actingAs($this->attendant)->get(route('boarding.index'))->assertSee('Planned absence');
-        }
-
-        DB::table('absence_requests')->update(['status' => 'cancelled']);
-        $this->actingAs($this->attendant)->get(route('boarding.index'))->assertDontSee('Planned absence');
-
-        DB::table('absence_requests')->update(['status' => 'active', 'start_date' => today()->addDay(), 'end_date' => today()->addDay()]);
-        $this->actingAs($this->attendant)->get(route('boarding.index'))->assertDontSee('Planned absence');
-
-        DB::table('absence_requests')->update(['start_date' => today(), 'end_date' => today()]);
-        $this->mark('boarded')->assertSessionHas('status');
     }
 
     private function mark(string $status, ?User $user = null, ?Student $student = null, ?TripStop $tripStop = null)

@@ -38,7 +38,7 @@ class DashboardController extends Controller
             ['handover.index', 'Handover & Drop Exceptions', 'Monitor unattended drop cases and record final handovers'],
             ['incidents.index', 'Incidents', 'Reported incidents and resolutions'],
             ['route-changes.index', 'Route Changes', 'Review guardian route-change requests'],
-            ['absences.index', 'Absences', 'Planned student absences'],
+            ['absences.index', 'Absences', 'Not implemented yet'],
             ['notices.index', 'Notices', 'Broadcast notices to guardians'],
             ['notifications.index', 'Notifications', 'Your alerts and messages'],
         ],
@@ -56,7 +56,7 @@ class DashboardController extends Controller
         ],
         User::ROLE_GUARDIAN => [
             ['track.index', 'Track Bus', "See your child's bus live, stops away and expected time"],
-            ['absences.index', 'Absences', 'Tell us when your child will not ride'],
+            ['absences.index', 'Absences', 'Not implemented yet'],
             ['pickups.index', 'Authorised Pickups', 'People allowed to receive your child'],
             ['handover.pin', 'Handover PIN', "Today's code to release your child to you"],
             ['route-changes.index', 'Route Change', 'Request a new route or stop'],

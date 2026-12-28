@@ -216,21 +216,16 @@
                     <h3 class="font-semibold">{{ $group['trip']->route->name }} (<span class="capitalize">{{ $group['trip']->shift }}</span>)</h3>
                     <ul class="mt-3 divide-y divide-gray-100 text-sm">
                         @foreach ($group['students'] as $student)
-                            @php $isAbsent = in_array($student->id, $group['absentIds']); @endphp
                             <li class="flex flex-wrap items-center justify-between gap-3 py-2">
                                 <span>
                                     <span class="font-medium">{{ $student->name }}</span>
                                     <span class="text-gray-500">· Stop: {{ $student->stop?->name ?? '—' }}</span>
-                                    @if ($isAbsent)
-                                        @include('partials.badge', ['tone' => 'amber', 'label' => 'Absent (reported by guardian)'])
-                                    @endif
                                     @if ($student->status !== \App\Models\Student::STATUS_ACTIVE)
                                         @include('partials.badge', ['tone' => 'red', 'label' => ucfirst($student->status).' · Check with dispatcher'])
                                     @endif
                                 </span>
                                 <form method="POST" action="{{ route('handover.board', [$group['trip'], $student]) }}"
-                                      @if ($isAbsent) onsubmit="return confirm('This child was reported absent. Mark on van anyway?')"
-                                      @elseif ($student->status !== \App\Models\Student::STATUS_ACTIVE) onsubmit="return confirm({{ Js::from("{$student->name} is {$student->status}. Mark on van anyway?") }})" @endif>
+                                      @if ($student->status !== \App\Models\Student::STATUS_ACTIVE) onsubmit="return confirm({{ Js::from("{$student->name} is {$student->status}. Mark on van anyway?") }})" @endif>
                                     @csrf
                                     <button type="submit" class="rounded-lg border border-gray-300 px-3 py-1 text-xs font-medium hover:bg-gray-100">
                                         Mark on van

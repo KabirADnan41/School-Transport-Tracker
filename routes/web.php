@@ -113,12 +113,8 @@ Route::middleware(['auth', EnsureAccountActive::class])->group(function () {
     });
 
     // R5: Child Safety, Boarding & Handover
-    // F12: guardians report absences; dispatchers only read them.
+    // F12: placeholder only.
     Route::get('absences', [AbsenceRequestController::class, 'index'])->middleware('role:guardian,dispatcher')->name('absences.index');
-    Route::middleware('role:guardian')->group(function () {
-        Route::post('absences', [AbsenceRequestController::class, 'store'])->name('absences.store');
-        Route::post('absences/{absence}/cancel', [AbsenceRequestController::class, 'cancel'])->name('absences.cancel');
-    });
     Route::middleware('role:attendant,dispatcher')->group(function () {
         Route::get('trips/{trip}/arrival', [TripController::class, 'arrival'])->name('trips.arrival');
         // F11: the trip's assigned attendant marks; a dispatcher only undoes a wrong "boarded".

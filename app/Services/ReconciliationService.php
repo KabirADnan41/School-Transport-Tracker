@@ -50,8 +50,7 @@ class ReconciliationService
     }
 
     /**
-     * undecided: expected and not marked boarded/absent/no-show (a planned absence is only a
-     * hint: it does not account for the child until the absent mark is made).
+     * undecided: expected and not marked boarded/absent/no-show.
      * unaccounted: boarded without a verified drop-off (open unattended cases included).
      * neverBoarded: recorded as dropped off without having boarded.
      *

@@ -2,7 +2,6 @@
 
 namespace Tests\Feature;
 
-use App\Models\AbsenceRequest;
 use App\Models\Alert;
 use App\Models\AuthorizedPickup;
 use App\Models\BoardingEvent;
@@ -19,6 +18,7 @@ use App\Services\HandoverService;
 use App\Services\TripService;
 use DomainException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 /**
@@ -223,7 +223,7 @@ class ReconciliationTest extends TestCase
         $this->assertSame(Trip::STATUS_COMPLETED, $this->trip->fresh()->status);
     }
 
-    public function test_a_planned_absence_alone_does_not_account_for_a_child_until_marked_absent(): void
+    public function test_a_leftover_absence_request_does_not_account_for_a_child_until_marked_absent(): void
     {
         $arif = $this->board($this->arif);
         $this->event($this->bina, ['boarding_status' => BoardingEvent::BOARDING_ABSENT]);
@@ -237,11 +237,10 @@ class ReconciliationTest extends TestCase
         $this->endTrip()->assertSessionHasErrors('trip');
         $this->assertStringContainsString('Chitra Das', $this->mismatchAlerts()->sole()->message);
 
-        // The hint stays, and marking the reported child absent is one tap: no confirm box.
+        // Rows saved while F12 existed are kept but change nothing: no hint, and marking is confirmed as usual.
         $this->actingAs($this->attendant)->get(route('boarding.index'))
-            ->assertSee('Planned absence')
-            ->assertDontSee("Mark Chitra Das as Absent?")
-            ->assertSee("Mark Chitra Das as No-show?");
+            ->assertDontSee('Planned absence')
+            ->assertSee("Mark Chitra Das as Absent?");
 
         $this->mark($chitra, 'absent');
         $this->endTrip()->assertSessionHas('status');
@@ -613,12 +612,9 @@ class ReconciliationTest extends TestCase
 
     private function plannedAbsence(Student $student): void
     {
-        AbsenceRequest::create([
-            'student_id' => $student->id,
-            'guardian_id' => $this->arifGuardian->id,
-            'start_date' => today(),
-            'end_date' => today(),
-            'status' => AbsenceRequest::STATUS_ACTIVE,
+        DB::table('absence_requests')->insert([
+            'student_id' => $student->id, 'guardian_id' => $this->arifGuardian->id,
+            'start_date' => today(), 'end_date' => today(), 'status' => 'active',
         ]);
     }
 

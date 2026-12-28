@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\AbsenceRequest;
 use App\Models\BoardingEvent;
 use App\Models\Student;
 use App\Models\Trip;
@@ -65,12 +64,6 @@ class BoardingController extends Controller
                 'mayMark' => $user->hasRole(User::ROLE_ATTENDANT) || ! $trip->hasAttendant(),
                 'byStop' => $riders->groupBy($stopOf),
                 'elsewhere' => $riders->reject(fn (Student $s) => $trip->tripStops->contains('stop_id', $stopOf($s))),
-                // Planned absences (F12) are only a hint: the attendant records what actually happened.
-                'planned' => AbsenceRequest::query()
-                    ->effectiveOn($trip->trip_date)
-                    ->whereIn('student_id', $riders->pluck('id'))
-                    ->pluck('student_id')
-                    ->flip(),
             ];
         }
 

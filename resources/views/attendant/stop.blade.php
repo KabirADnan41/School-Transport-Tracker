@@ -59,7 +59,6 @@
                                 $marked = isset(BoardingEvent::BOARDING_MARKS[$mark]);
                                 $active = $student->status === Student::STATUS_ACTIVE;
                                 $onVan = $mark === BoardingEvent::BOARDING_BOARDED;
-                                $planned = $roster['planned']->has($student->id);
                                 $open = ! $event || ($event->handover_status === BoardingEvent::HANDOVER_PENDING && $event->dropped_off_at === null);
                             @endphp
                             <li class="flex flex-wrap items-center justify-between gap-3 py-3">
@@ -69,9 +68,6 @@
                                         <span class="text-gray-500">· Stop: {{ $student->stop?->name ?? 'none' }}</span>
                                     @endif
                                     @include('partials.badge', ['tone' => $markTone[$mark] ?? 'amber', 'label' => BoardingEvent::BOARDING_MARKS[$mark] ?? 'Not marked'])
-                                    @if ($planned)
-                                        @include('partials.badge', ['tone' => 'blue', 'label' => 'Planned absence'])
-                                    @endif
                                     @if (! $active && $event)
                                         @include('partials.badge', ['tone' => 'red', 'label' => ucfirst($student->status).' · Check with dispatcher'])
                                     @elseif ($student->isSuspended())
@@ -105,9 +101,7 @@
                                         @foreach (BoardingEvent::BOARDING_MARKS as $value => $label)
                                             @continue($value === BoardingEvent::BOARDING_BOARDED && ! ($mayMark && ($active || $event)))
                                             @php
-                                                // A reported absence is confirmed in one tap.
-                                                $oneTap = ! $marked && (($value === BoardingEvent::BOARDING_BOARDED && $active)
-                                                    || ($value === BoardingEvent::BOARDING_ABSENT && $planned));
+                                                $oneTap = ! $marked && $value === BoardingEvent::BOARDING_BOARDED && $active;
                                                 $caution = $value === BoardingEvent::BOARDING_BOARDED && ! $active ? "{$student->name} is {$student->status}. " : '';
                                             @endphp
                                             <button type="submit" name="status" value="{{ $value }}"

@@ -24,22 +24,6 @@ return [
 
     /*
     |--------------------------------------------------------------------------
-    | Planned absences
-    |--------------------------------------------------------------------------
-    |
-    | The SRS requires a cut-off time but does not give one. A guardian may add
-    | or cancel an absence until `cutoff_time` (HH:MM, app timezone) on its
-    | first day. `max_days` limits the length of one request.
-    |
-    */
-
-    'absence' => [
-        'cutoff_time' => env('TRANSPORT_ABSENCE_CUTOFF', '06:00'),
-        'max_days' => (int) env('TRANSPORT_ABSENCE_MAX_DAYS', 30),
-    ],
-
-    /*
-    |--------------------------------------------------------------------------
     | Delay alerts
     |--------------------------------------------------------------------------
     |
