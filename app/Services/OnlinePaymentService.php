@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Invoice;
+use App\Models\Payment;
 use App\Models\PaymentAttempt;
 use App\Models\User;
 use App\Services\Gateways\GatewayResult;
@@ -150,6 +151,7 @@ class OnlinePaymentService
             $payment = $this->billing->recordPayment($attempt->invoice, [
                 'amount' => $attempt->amount,
                 'method' => $attempt->method,
+                'source' => Payment::SOURCE_ONLINE,
                 'transaction_id' => $result->reference,
             ]);
         } catch (Throwable $e) {
@@ -209,6 +211,69 @@ class OnlinePaymentService
 
         $this->notifier->send($this->notifier->adminsOf($attempt->invoice->provider_id), 'payment_refund_due', 'Refund needed: online payment not applied',
             "BDT {$attempt->amount} was taken from {$attempt->account} for {$attempt->invoice->student->name} (gateway reference {$charge->reference}) but could not be recorded on the invoice. Refund it through the gateway.");
+
+        return $attempt;
+    }
+
+    /**
+     * Ask the gateway again to return the money of a payment waiting for a refund.
+     *
+     * @throws ValidationException when it is not waiting, or the gateway still refuses
+     */
+    public function retryRefund(PaymentAttempt $attempt, User $by): PaymentAttempt
+    {
+        return DB::transaction(function () use ($attempt, $by) {
+            $attempt = $this->lockedRefundDue($attempt);
+
+            try {
+                $refund = $this->gateway->refund($attempt, (string) $attempt->gateway_reference);
+            } catch (Throwable) {
+                $refund = null;
+            }
+
+            if (! $refund?->approved) {
+                throw ValidationException::withMessages(['refund' => 'The gateway did not accept the refund. Refund it by hand and record the reference.']);
+            }
+
+            return $this->finishRefund($attempt, $by, (string) $refund->reference, 'Refunded again through the gateway.');
+        });
+    }
+
+    /**
+     * The office returned the money outside the system. The reference of that refund is the evidence.
+     *
+     * @throws ValidationException when the payment is not waiting for a refund
+     */
+    public function recordRefund(PaymentAttempt $attempt, User $by, string $reference, ?string $notes): PaymentAttempt
+    {
+        return DB::transaction(fn () => $this->finishRefund($this->lockedRefundDue($attempt), $by, $reference, $notes));
+    }
+
+    /** Locked, so two admins cannot both settle the same refund. */
+    private function lockedRefundDue(PaymentAttempt $attempt): PaymentAttempt
+    {
+        $attempt = PaymentAttempt::query()->lockForUpdate()->findOrFail($attempt->id);
+
+        if ($attempt->status !== PaymentAttempt::REFUND_DUE) {
+            throw ValidationException::withMessages(['refund' => 'This payment is not waiting for a refund.']);
+        }
+
+        return $attempt;
+    }
+
+    private function finishRefund(PaymentAttempt $attempt, User $by, string $reference, ?string $notes): PaymentAttempt
+    {
+        // The failure reason stays: it is the record of why the money had to be returned.
+        $attempt->update([
+            'status' => PaymentAttempt::REFUNDED,
+            'refund_reference' => $reference,
+            'refund_notes' => $notes,
+            'refunded_by' => $by->id,
+            'refunded_at' => now(),
+        ]);
+
+        $this->notifier->send([$attempt->user], 'payment_refunded', 'Your payment was refunded',
+            "BDT {$attempt->amount} for {$attempt->invoice->student->name} was returned to {$attempt->account}. Refund reference {$reference}.");
 
         return $attempt;
     }

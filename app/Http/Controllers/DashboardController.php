@@ -24,6 +24,7 @@ class DashboardController extends Controller
             ['alerts.index', 'Alerts', 'Delay alerts and their likely causes'],
             ['invoices.index', 'Invoices', 'Monthly transport fee billing'],
             ['dues.index', 'Dues', 'Overdue accounts and suspensions'],
+            ['refunds.index', 'Refunds', 'Online payments waiting to be returned'],
             ['notices.index', 'Notices', 'Broadcast notices to guardians'],
             ['notifications.index', 'Notifications', 'Your alerts and messages'],
         ],

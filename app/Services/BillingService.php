@@ -103,7 +103,7 @@ class BillingService
      * Record a full or partial payment and update the invoice status.
      * Paying off the last overdue invoice lifts a suspension straight away.
      *
-     * @param  array{amount: numeric, method: string, transaction_id?: ?string, paid_at?: mixed}  $data
+     * @param  array{amount: numeric, method: string, source?: string, transaction_id?: ?string, paid_at?: mixed}  $data
      */
     public function recordPayment(Invoice $invoice, array $data, ?User $recordedBy = null): Payment
     {
@@ -137,6 +137,7 @@ class BillingService
                 'recorded_by' => $recordedBy?->id,
                 'amount' => $amount,
                 'method' => $data['method'],
+                'source' => $data['source'] ?? Payment::SOURCE_OFFICE,
                 'transaction_id' => $transactionId,
                 'transaction_key' => $transactionId === null ? null : mb_strtolower($transactionId),
                 'paid_at' => $data['paid_at'] ?? now(),
@@ -172,7 +173,7 @@ class BillingService
                 throw ValidationException::withMessages(['payment' => 'This payment is already voided.']);
             }
 
-            if ($payment->recorded_by === null) {
+            if ($payment->isOnline()) {
                 throw ValidationException::withMessages(['payment' => 'An online payment cannot be voided here. Refund it through the payment gateway.']);
             }
 

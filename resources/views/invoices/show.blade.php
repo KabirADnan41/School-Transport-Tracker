@@ -200,11 +200,11 @@
                                 <td class="px-4 py-3">{{ ucfirst($payment->method) }}</td>
                                 <td class="px-4 py-3">{{ $payment->transaction_id ?? '—' }}</td>
                                 @if ($isAdmin)
-                                    <td class="px-4 py-3">{{ $payment->recorder?->name ?? 'Paid online' }}</td>
+                                    <td class="px-4 py-3">{{ $payment->isOnline() ? 'Paid online' : ($payment->recorder?->name ?? 'Former staff member') }}</td>
                                     <td class="px-4 py-3">
                                         @if ($payment->isVoided())
                                             <span class="text-xs">Cancelled {{ $payment->voided_at->format('j M, g:i A') }}@if ($payment->voider) by {{ $payment->voider->name }}@endif: {{ $payment->void_reason }}</span>
-                                        @elseif ($payment->recorded_by)
+                                        @elseif (! $payment->isOnline())
                                             <form method="POST" action="{{ route('payments.void', $payment) }}" class="flex gap-2" onsubmit="return confirm('Cancel this payment?')">
                                                 @csrf
                                                 <input type="text" name="reason" required minlength="3" maxlength="200" placeholder="Why?" aria-label="Reason for cancelling" class="w-32 rounded-lg border border-gray-300 px-2 py-1 text-xs">
