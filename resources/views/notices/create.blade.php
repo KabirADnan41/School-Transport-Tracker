@@ -11,6 +11,7 @@
     <form method="POST" action="{{ route('notices.store') }}" class="space-y-3 rounded-xl bg-white p-4 shadow"
           onsubmit="return confirm('Publish this notice now? It cannot be edited or withdrawn.')">
         @csrf
+        <input type="hidden" name="submission_token" value="{{ $submissionToken }}">
         <div>
             <label for="route_id" class="block text-sm font-medium">Send to</label>
             <select id="route_id" name="route_id" required

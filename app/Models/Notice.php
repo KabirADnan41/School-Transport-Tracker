@@ -42,6 +42,13 @@ class Notice extends Model
             ->whereIn('students.status', config('transport.notices.student_statuses'))
             ->pluck('students.route_id')->filter()->all() ?? [];
 
+        // A guardian with no child on a route is nobody's audience: not even all-routes notices reach them.
+        if ($routeIds === []) {
+            $query->whereRaw('1 = 0');
+
+            return;
+        }
+
         $query->where(fn (Builder $q) => $q->whereNull('route_id')->orWhereIn('route_id', $routeIds));
     }
 }

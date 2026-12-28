@@ -7,6 +7,7 @@ use App\Models\Route;
 use App\Services\NoticeService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
@@ -29,6 +30,8 @@ class NoticeController extends Controller
     {
         return view('notices.create', [
             'routes' => Route::query()->where('provider_id', $this->providerId($request))->orderBy('name')->get(),
+            // One per form shown: submitting the same form twice publishes it once.
+            'submissionToken' => (string) Str::uuid(),
         ]);
     }
 
@@ -48,6 +51,7 @@ class NoticeController extends Controller
                 : ['bail', 'required', 'integer', Rule::exists('routes', 'id')->where('provider_id', $providerId)],
             'title' => ['required', 'string', 'max:150', 'regex:/^[^\p{Cc}\p{Zl}\p{Zp}]+\z/u'],
             'body' => ['required', 'string', 'max:2000'],
+            'submission_token' => ['required', 'uuid'],
         ], [
             'route_id.required' => 'Choose a route, or all routes.',
             'title.regex' => 'The title must not contain line breaks or other control or invisible separator characters.',
@@ -58,7 +62,12 @@ class NoticeController extends Controller
             $data['route_id'] === 'all' ? null : (int) $data['route_id'],
             $data['title'],
             $data['body'],
+            $data['submission_token'],
         );
+
+        if ($sent === null) {
+            return redirect()->route('notices.index')->with('status', 'This notice was already published. Nobody was notified a second time.');
+        }
 
         return redirect()->route('notices.index')
             ->with('status', "Notice published. {$sent} ".str('guardian')->plural($sent).' notified.');
