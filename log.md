@@ -764,3 +764,23 @@ Not verified / limitations
 - `test_only_the_assigned_attendant_carrying_the_child_sees_the_pickup_photo`: dispatcher sees pickup choices only with no attendant on the trip.
 
 **Verification:** new tests failed first (except the open-case release, and the crew title limit which `TripService` already handled); full SQLite suite 404 tests, 2502 assertions, 1 skipped, passing. Not run: MySQL, browser, independent review.
+
+## 2026-12-28: F12 and F20 returned to placeholders (fix/restore-absence-and-notice-placeholders, base e0b24a8)
+
+**Why:** owner's order to remove planned absence requests (F12) and notices/in-app notifications (F20) as implemented features.
+
+**F12 removed:** absence report/list/cancel, `AbsenceService`, `AbsenceRequest` model, `transport.absence` config, the "Planned absence" hint and one-tap Absent on the attendant list, the "reported absent" badge/confirm/warning on the handover page. F11 marking (boarded/absent/no-show), F13 reconciliation and roster rules are unchanged.
+
+**F20 removed:** posting and listing notices, `NoticeService`, `Notice` model, `transport.notices` config, unread badge, mark-as-read routes.
+
+**Kept, and why:** `NotificationService`, the `Notification` model/table and a read-only `/notifications` list. In-app rows are the only delivery of checklist, delay, boarding, head-count, handover, dues and route-change alerts, so that page cannot become a placeholder. Old notice notifications remain visible there.
+
+**Database:** no migration added or changed. `absence_requests` and `notices` tables and rows are kept. Leftover active absences no longer affect anything; to list them: `select * from absence_requests where status = 'active' and end_date >= curdate();` and tell those guardians.
+
+**Tests:** `AbsenceRequestTest` and `NoticeNotificationTest` removed with their features; own-only alert visibility moved to `RemovedFeaturePlaceholdersTest`; the planned-absence hint test removed; the reconciliation test now shows a leftover absence row accounts for nobody.
+
+**Verification:** new tests failed first; SQLite and MySQL 8.0.46 suites pass (379 tests). Browser and independent review: pending at time of writing.
+
+**Review corrections:** a plain header link to `/notifications` (no count, no unread state) so alerts are reachable from every page; a test for it, the dashboard tile and the guest redirect. Not changed: README still mentions absence requests (owner: do not modify README); unused `Notification::markAsRead()` left in place.
+
+**Final verification:** MySQL 8.0.46: 380 tests, 2356 assertions, no failures (the dashboard assertion was tightened afterwards and its file re-run on SQLite). Browser on this branch: all suites pass except `c_team` 39/44; the same five F17/F18 steps fail identically on unchanged `main`, because that script expects billing rules that are not merged. `c_new4` 9/9 (one earlier failure was cancelled map tiles). Secret scan clean. Independent review and re-check: pass with suggestions.
