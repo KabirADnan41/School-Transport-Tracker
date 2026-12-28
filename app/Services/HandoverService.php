@@ -444,6 +444,12 @@ class HandoverService
                 return $event;
             }
 
+            // A suspended child may not board, even one on the roster before the suspension
+            // (suspension runs after trips are built). Taking them off the van stays allowed.
+            if ($boarding && Student::query()->whereKey($student->id)->value('status') === Student::STATUS_SUSPENDED) {
+                throw new DomainException('Suspended students cannot board the van until their dues are paid.');
+            }
+
             // Someone not on the roster who is not riding is never added to the trip.
             if (! $event && $student->status !== Student::STATUS_ACTIVE) {
                 throw new DomainException($boarding && $student->isSuspended()

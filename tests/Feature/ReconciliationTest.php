@@ -491,7 +491,7 @@ class ReconciliationTest extends TestCase
             ->assertSessionHas('status');
     }
 
-    public function test_a_rostered_child_suspended_or_made_inactive_later_can_still_board_with_a_warning(): void
+    public function test_a_rostered_child_made_inactive_later_boards_with_a_warning_but_a_suspended_one_is_refused(): void
     {
         $this->startFresh();
         $this->arif->update(['status' => Student::STATUS_SUSPENDED]);
@@ -499,22 +499,23 @@ class ReconciliationTest extends TestCase
         $tripStop = $this->trip->tripStops()->first();
 
         $this->actingAs($this->attendant)->get(route('boarding.index'))
-            ->assertSee(route('boarding.mark', [$tripStop, $this->arif]))
-            ->assertSee(route('boarding.mark', [$tripStop, $this->bina]))
-            ->assertDontSee('Do not board');
+            ->assertSee('Suspended · Do not board', false)
+            ->assertSee(route('boarding.mark', [$tripStop, $this->bina]));
         $this->actingAs($this->attendant)->get(route('handover.index'))
-            ->assertSee(route('handover.board', [$this->trip, $this->arif]))
+            ->assertDontSee(route('handover.board', [$this->trip, $this->arif]))
             ->assertSee(route('handover.board', [$this->trip, $this->bina]));
 
         $this->actingAs($this->attendant)->post(route('boarding.mark', [$tripStop, $this->arif]), ['status' => 'boarded'])
-            ->assertSessionHas('status', fn ($s) => str_contains($s, 'Warning') && str_contains($s, 'suspended'));
+            ->assertSessionHasErrors('boarding');
+        $this->actingAs($this->attendant)->post(route('handover.board', [$this->trip, $this->arif]))
+            ->assertSessionHasErrors('handover');
         $this->actingAs($this->attendant)->post(route('handover.board', [$this->trip, $this->bina]))
             ->assertSessionHas('status', fn ($s) => str_contains($s, 'Warning') && str_contains($s, 'inactive'));
 
-        $this->assertSame(2, $this->trip->boardingEvents()->where('boarding_status', BoardingEvent::BOARDING_BOARDED)->count());
+        $this->assertSame(1, $this->trip->boardingEvents()->where('boarding_status', BoardingEvent::BOARDING_BOARDED)->count());
         $sent = Notification::where('user_id', $this->dispatcher->id)->where('type', 'boarding_not_active')->pluck('body');
-        $this->assertCount(2, $sent);
-        $this->assertStringContainsString('Arif Ahmed', $sent->implode(' '));
+        $this->assertCount(1, $sent);
+        $this->assertStringContainsString('Bina', $sent->implode(' '));
     }
 
     public function test_a_suspended_child_who_is_not_on_the_roster_stays_refused(): void
