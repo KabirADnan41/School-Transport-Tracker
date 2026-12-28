@@ -14,6 +14,8 @@ use Illuminate\Support\Str;
  */
 class NotificationService
 {
+    public function __construct(private readonly SmsService $sms) {}
+
     /**
      * @param  iterable<User|null>  $users
      * @return int number of users notified
@@ -33,7 +35,30 @@ class NotificationService
             ]);
         }
 
+        $this->text($recipients, $type, $title, $body);
+
         return $recipients->count();
+    }
+
+    /** Also text the message to guardians' phones, for the types that matter enough to interrupt. */
+    private function text(Collection $recipients, string $type, string $title, string $body): void
+    {
+        if (! $this->sms->sendsType($type)) {
+            return;
+        }
+
+        $sent = [];
+
+        foreach ($recipients as $user) {
+            $number = $this->sms->normalize($user->phone);
+
+            if ($user->role !== User::ROLE_GUARDIAN || $number === null || isset($sent[$number])) {
+                continue;
+            }
+
+            $sent[$number] = true;
+            $this->sms->send($number, "{$title}. {$body}");
+        }
     }
 
     /** @return Collection<int, User> */
