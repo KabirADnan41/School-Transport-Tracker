@@ -518,4 +518,26 @@ class LiveTrackingTest extends TestCase
     {
         return User::where('email', $email)->firstOrFail();
     }
+
+    public function test_old_gps_pings_are_pruned_and_recent_ones_kept(): void
+    {
+        $driver = $this->user('driver@example.com');
+        $this->at('2026-11-16 07:00:00');
+
+        $make = fn (string $when) => LocationPing::create([
+            'trip_id' => $this->dhanmondi->id,
+            'driver_id' => $driver->id,
+            'latitude' => 23.75,
+            'longitude' => 90.37,
+            'recorded_at' => $when,
+        ]);
+        $make('2026-10-01 07:00:00'); // 46 days old
+        $make('2026-10-18 07:00:00'); // 29 days old
+        $make('2026-11-16 06:59:00');
+
+        $this->artisan('tracking:prune-pings')->assertSuccessful();
+
+        $this->assertSame(2, LocationPing::count());
+        $this->assertSame(0, LocationPing::where('recorded_at', '<', '2026-10-17')->count());
+    }
 }

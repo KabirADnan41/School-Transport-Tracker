@@ -64,6 +64,9 @@ return [
         // A location older than this is shown as "last seen" rather than live.
         'stale_after_seconds' => 60,
 
+        // GPS pings are kept this many days, then deleted by tracking:prune-pings.
+        'retention_days' => (int) env('TRACKING_RETENTION_DAYS', 30),
+
         // Number of recent pings drawn as the bus's trail on the map.
         'trail_length' => 60,
     ],

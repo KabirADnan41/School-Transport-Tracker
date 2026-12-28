@@ -38,3 +38,6 @@ Schedule::command('billing:enforce-suspensions')->dailyAt('07:00');
 
 // Reminders for unpaid invoices: before the due date, on it, a week late and the day before suspension.
 Schedule::command('billing:send-reminders')->dailyAt('08:00');
+
+// GPS pings pile up at one per bus every few seconds: keep a month, then delete.
+Schedule::command('tracking:prune-pings')->dailyAt('02:30');
