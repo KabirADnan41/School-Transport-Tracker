@@ -83,7 +83,7 @@ class RemovedFeaturePlaceholdersTest extends TestCase
         foreach (array_keys(User::ROLES) as $role) {
             $this->actingAs($this->makeUser($role))->get(route('dashboard'))->assertOk()
                 ->assertSee('aria-label="Notifications"', false)
-                ->assertSee(route('notifications.index'));
+                ->assertViewHas('links', fn (array $links) => in_array('notifications.index', array_column($links, 0), true));
         }
     }
 
