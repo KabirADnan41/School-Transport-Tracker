@@ -166,11 +166,16 @@ Route::middleware(['auth', EnsureAccountActive::class])->group(function () {
         Route::post('route-changes/{routeChange}/approve', [RouteChangeRequestController::class, 'approve'])->name('route-changes.approve');
         Route::post('route-changes/{routeChange}/reject', [RouteChangeRequestController::class, 'reject'])->name('route-changes.reject');
     });
-    // F20: notices are a placeholder only.
-    Route::get('notices/create', [NoticeController::class, 'create'])->middleware('role:admin,dispatcher')->name('notices.create');
+    // F20: admin and dispatcher publish notices; they and guardians read them.
+    Route::middleware('role:admin,dispatcher')->group(function () {
+        Route::get('notices/create', [NoticeController::class, 'create'])->name('notices.create');
+        Route::post('notices', [NoticeController::class, 'store'])->middleware('throttle:20,1')->name('notices.store');
+    });
     Route::get('notices', [NoticeController::class, 'index'])->middleware('role:admin,dispatcher,guardian')->name('notices.index');
-    // Alerts from boarding, delays, handover, dues and route changes. Every signed-in user reads their own.
+    // Alerts from notices, boarding, delays, handover, dues and route changes. Every signed-in user reads their own.
     Route::get('notifications', [NotificationController::class, 'index'])->name('notifications.index');
+    Route::post('notifications/read-all', [NotificationController::class, 'readAll'])->name('notifications.read-all');
+    Route::post('notifications/{notification}/read', [NotificationController::class, 'read'])->name('notifications.read');
 });
 
 Route::get('/hello', function () {

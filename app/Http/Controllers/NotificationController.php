@@ -3,12 +3,13 @@
 namespace App\Http\Controllers;
 
 use App\Models\Notification;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
 /**
- * Read-only list of the signed-in user's own alerts (F7, F10, F11, F13-F15, F18, F19 write them).
- * Scoped by user_id. (Not $user->notifications(): that is Laravel's Notifiable relation.)
+ * SRS F20: each user's own in-app notification list. Everything is scoped by user_id.
+ * (Not $user->notifications(): that is Laravel's Notifiable relation, a different table shape.)
  */
 class NotificationController extends Controller
 {
@@ -18,5 +19,21 @@ class NotificationController extends Controller
         return view('notifications.index', [
             'notifications' => Notification::query()->where('user_id', $request->user()->id)->orderByDesc('id')->paginate(20),
         ]);
+    }
+
+    public function read(Request $request, Notification $notification): RedirectResponse
+    {
+        abort_unless((int) $notification->user_id === $request->user()->id, 404);
+
+        $notification->markAsRead();
+
+        return back();
+    }
+
+    public function readAll(Request $request): RedirectResponse
+    {
+        Notification::query()->where('user_id', $request->user()->id)->where('is_read', false)->update(['is_read' => true]);
+
+        return back()->with('status', 'All notifications marked as read.');
     }
 }
