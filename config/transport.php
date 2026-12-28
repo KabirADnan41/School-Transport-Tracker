@@ -140,6 +140,9 @@ return [
         // Invoices are due on this day of the billing month.
         'due_day' => (int) env('BILLING_DUE_DAY', 10),
 
+        // An invoice for a month whose due day has already passed (billing last month late) is due this many days from today.
+        'catch_up_days' => (int) env('BILLING_CATCH_UP_DAYS', 7),
+
         // Service is suspended once an invoice is this many days past due.
         'suspend_after_days' => (int) env('BILLING_SUSPEND_AFTER_DAYS', 15),
 

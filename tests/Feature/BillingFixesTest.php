@@ -64,6 +64,35 @@ class BillingFixesTest extends TestCase
         $this->assertSame(0, Invoice::where('billing_month', '2020-01')->count());
     }
 
+    public function test_invoices_billed_after_their_due_day_get_a_fresh_due_date_and_no_instant_suspension(): void
+    {
+        \App\Models\Payment::query()->delete();
+        Invoice::query()->delete();
+
+        // 20 Nov: the November fee should have been due on the 10th. Families must still get time to pay it.
+        $this->at('2026-11-20 06:00:00');
+        $this->assertSame(6, count($this->billing->generateMonthlyInvoices($this->provider->id, '2026-11')['created']));
+        $this->assertSame('2026-11-27', $this->invoice('Arif Ahmed', '2026-11')->due_date->toDateString());
+
+        $this->at('2026-11-20 07:00:00');
+        $this->assertSame([], $this->billing->enforceOverdueSuspensions($this->provider->id)['suspended']);
+
+        // Warned three days before the new due date, as for any other invoice.
+        $this->at('2026-11-24 08:00:00');
+        $this->assertSame(6, $this->billing->sendDueReminders($this->provider->id));
+
+        // An invoice that is not late keeps the normal due day.
+        $this->at('2026-12-01 06:00:00');
+        $this->billing->generateMonthlyInvoices($this->provider->id, '2026-12');
+        $this->assertSame('2026-12-10', $this->invoice('Arif Ahmed', '2026-12')->due_date->toDateString());
+
+        // Suspension only comes after the grace period from the new due date (27 Nov + 15 days).
+        $this->at('2026-12-11 07:00:00');
+        $this->assertSame([], $this->billing->enforceOverdueSuspensions($this->provider->id)['suspended']);
+        $this->at('2026-12-12 07:00:00');
+        $this->assertCount(6, $this->billing->enforceOverdueSuspensions($this->provider->id)['suspended']);
+    }
+
     // Reminders
 
     public function test_a_reminder_a_missed_day_is_made_up_the_next_time_the_job_runs(): void

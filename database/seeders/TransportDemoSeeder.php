@@ -132,7 +132,7 @@ class TransportDemoSeeder extends Seeder
 
         // Last month's fees: the Ahmed family paid, the Islam family did not (partly paid one).
         $lastMonth = now()->subMonthNoOverflow()->format('Y-m');
-        $billing->generateMonthlyInvoices($provider->id, $lastMonth);
+        $billing->generateMonthlyInvoices($provider->id, $lastMonth, keepPastDueDate: true);
         $admin = $user('admin@example.com');
 
         Invoice::query()

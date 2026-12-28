@@ -10,7 +10,7 @@
         <div>
             <h1 class="text-2xl font-bold">Dues &amp; suspensions</h1>
             <p class="mt-1 text-gray-600">
-                Service is suspended automatically when an invoice is more than {{ $graceDays }} days overdue, and restored as soon as it is paid.
+                Service is suspended automatically when an invoice is {{ $graceDays }} or more days overdue, and restored as soon as it is paid.
                 The check runs every day at 7:00 AM.
             </p>
         </div>
