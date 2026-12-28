@@ -780,3 +780,5 @@ Not verified / limitations
 **Tests:** `AbsenceRequestTest` and `NoticeNotificationTest` removed with their features; own-only alert visibility moved to `RemovedFeaturePlaceholdersTest`; the planned-absence hint test removed; the reconciliation test now shows a leftover absence row accounts for nobody.
 
 **Verification:** new tests failed first; SQLite and MySQL 8.0.46 suites pass (379 tests). Browser and independent review: pending at time of writing.
+
+**Review corrections:** a plain header link to `/notifications` (no count, no unread state) so alerts are reachable from every page; a test for it, the dashboard tile and the guest redirect. Not changed: README still mentions absence requests (owner: do not modify README); unused `Notification::markAsRead()` left in place.

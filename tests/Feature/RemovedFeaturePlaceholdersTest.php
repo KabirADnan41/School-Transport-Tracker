@@ -76,6 +76,17 @@ class RemovedFeaturePlaceholdersTest extends TestCase
         }
     }
 
+    public function test_alerts_stay_reachable_from_the_header_and_dashboard_and_need_a_login(): void
+    {
+        $this->get(route('notifications.index'))->assertRedirect(route('login'));
+
+        foreach (array_keys(User::ROLES) as $role) {
+            $this->actingAs($this->makeUser($role))->get(route('dashboard'))->assertOk()
+                ->assertSee('aria-label="Notifications"', false)
+                ->assertSee(route('notifications.index'));
+        }
+    }
+
     private function makeUser(string $role): User
     {
         static $n = 0;
