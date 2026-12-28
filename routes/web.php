@@ -28,6 +28,7 @@ use App\Http\Controllers\{
     DuesController,
     RouteChangeRequestController,
     NoticeController,
+    RefundController,
     NotificationController
 };
 
@@ -154,6 +155,12 @@ Route::middleware(['auth', EnsureAccountActive::class])->group(function () {
         Route::get('payment-attempts/{attempt}', [OnlinePaymentController::class, 'show'])->name('payment-attempts.show');
         Route::post('payment-attempts/{attempt}/confirm', [OnlinePaymentController::class, 'confirm'])->name('payment-attempts.confirm');
         Route::post('payment-attempts/{attempt}/resend', [OnlinePaymentController::class, 'resend'])->name('payment-attempts.resend');
+    });
+    // Online payments the system could not return by itself: the admin refunds them and records the evidence.
+    Route::middleware('role:admin')->group(function () {
+        Route::get('refunds', [RefundController::class, 'index'])->name('refunds.index');
+        Route::post('refunds/{attempt}/retry', [RefundController::class, 'retry'])->name('refunds.retry');
+        Route::post('refunds/{attempt}/mark-refunded', [RefundController::class, 'markRefunded'])->name('refunds.mark-refunded');
     });
     Route::get('dues', [DuesController::class, 'index'])->name('dues.index');
     Route::post('dues/enforce', [DuesController::class, 'enforce'])->middleware('role:admin')->name('dues.enforce');

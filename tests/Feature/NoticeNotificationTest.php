@@ -13,6 +13,7 @@ use App\Models\Trip;
 use App\Models\User;
 use App\Models\Vehicle;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
 use RuntimeException;
 use Tests\TestCase;
 
@@ -66,7 +67,7 @@ class NoticeNotificationTest extends TestCase
     public function test_a_route_notice_reaches_only_the_guardians_of_that_route(): void
     {
         $this->actingAs($this->dispatcherA)
-            ->post(route('notices.store'), ['route_id' => $this->north->id, 'title' => 'Road works', 'body' => "Line one\nLine two"])
+            ->post(route('notices.store'), ['submission_token' => (string) Str::uuid(), 'route_id' => $this->north->id, 'title' => 'Road works', 'body' => "Line one\nLine two"])
             ->assertRedirect(route('notices.index'));
 
         $notice = Notice::sole();
@@ -87,7 +88,7 @@ class NoticeNotificationTest extends TestCase
         $both = $this->makeParent($this->alpha, 'both', [$this->north, $this->south]);
 
         $this->actingAs($this->adminA)
-            ->post(route('notices.store'), ['route_id' => 'all', 'title' => 'Fees', 'body' => 'New fee schedule.'])
+            ->post(route('notices.store'), ['submission_token' => (string) Str::uuid(), 'route_id' => 'all', 'title' => 'Fees', 'body' => 'New fee schedule.'])
             ->assertRedirect(route('notices.index'));
 
         $this->assertNull(Notice::sole()->route_id);
@@ -103,7 +104,7 @@ class NoticeNotificationTest extends TestCase
         $this->southParent->guardian->students()->update(['status' => Student::STATUS_SUSPENDED]);
 
         $this->actingAs($this->adminA)
-            ->post(route('notices.store'), ['route_id' => 'all', 'title' => 'T', 'body' => 'B']);
+            ->post(route('notices.store'), ['submission_token' => (string) Str::uuid(), 'route_id' => 'all', 'title' => 'T', 'body' => 'B']);
 
         $this->assertSame([$this->southParent->id], Notification::pluck('user_id')->all());
     }
@@ -125,10 +126,10 @@ class NoticeNotificationTest extends TestCase
     {
         $this->actingAs($this->adminA);
 
-        $this->post(route('notices.store'), ['route_id' => 'all'])->assertSessionHasErrors(['title', 'body']);
-        $this->post(route('notices.store'), ['route_id' => 'all', 'title' => "a\nb", 'body' => str_repeat('x', 2001)])
+        $this->post(route('notices.store'), ['submission_token' => (string) Str::uuid(), 'route_id' => 'all'])->assertSessionHasErrors(['title', 'body']);
+        $this->post(route('notices.store'), ['submission_token' => (string) Str::uuid(), 'route_id' => 'all', 'title' => "a\nb", 'body' => str_repeat('x', 2001)])
             ->assertSessionHasErrors(['title', 'body']);
-        $this->post(route('notices.store'), ['route_id' => 'all', 'title' => str_repeat('x', 151), 'body' => 'B'])
+        $this->post(route('notices.store'), ['submission_token' => (string) Str::uuid(), 'route_id' => 'all', 'title' => str_repeat('x', 151), 'body' => 'B'])
             ->assertSessionHasErrors('title');
 
         $this->assertSame(0, Notice::count());
@@ -144,7 +145,7 @@ class NoticeNotificationTest extends TestCase
         });
 
         $this->actingAs($this->adminA)
-            ->post(route('notices.store'), ['route_id' => 'all', 'title' => 'T', 'body' => 'B'])
+            ->post(route('notices.store'), ['submission_token' => (string) Str::uuid(), 'route_id' => 'all', 'title' => 'T', 'body' => 'B'])
             ->assertStatus(500);
 
         $this->assertSame(0, Notice::count());
@@ -157,7 +158,7 @@ class NoticeNotificationTest extends TestCase
             $user = $role === User::ROLE_GUARDIAN ? $this->northParent : $this->makeUser($this->alpha, $role, $role);
 
             $this->actingAs($user)->get(route('notices.create'))->assertForbidden();
-            $this->actingAs($user)->post(route('notices.store'), ['route_id' => 'all', 'title' => 'T', 'body' => 'B'])->assertForbidden();
+            $this->actingAs($user)->post(route('notices.store'), ['submission_token' => (string) Str::uuid(), 'route_id' => 'all', 'title' => 'T', 'body' => 'B'])->assertForbidden();
             $this->actingAs($user)->get(route('notices.index'))->assertStatus($role === User::ROLE_GUARDIAN ? 200 : 403);
         }
 
@@ -181,9 +182,10 @@ class NoticeNotificationTest extends TestCase
             ->assertSee('For north')->assertSee('For south')->assertSee('For everyone')
             ->assertSee('Post a notice')->assertDontSee('Beta broadcast');
 
+        // A guardian with no child on a route is nobody's audience: not even the provider-wide notice is theirs.
         $noProfile = $this->makeUser($this->alpha, User::ROLE_GUARDIAN, 'no-profile');
         $this->actingAs($noProfile)->get(route('notices.index'))->assertOk()
-            ->assertSee('For everyone')->assertDontSee('For north');
+            ->assertDontSee('For everyone')->assertDontSee('For north');
     }
 
     public function test_every_role_sees_only_its_own_notifications_and_an_unread_count(): void
@@ -255,6 +257,67 @@ class NoticeNotificationTest extends TestCase
             ->assertOk()->assertSee('No one at stop for');
         $this->actingAs($this->dispatcherA)->get(route('notifications.index'))
             ->assertOk()->assertSee('Unattended drop');
+    }
+
+    public function test_submitting_the_same_form_twice_publishes_and_notifies_once(): void
+    {
+        $form = ['submission_token' => (string) Str::uuid(), 'route_id' => $this->north->id, 'title' => 'Road works', 'body' => 'Detour today'];
+
+        $this->actingAs($this->adminA)->post(route('notices.store'), $form)->assertRedirect(route('notices.index'))
+            ->assertSessionHas('status', fn ($s) => str_contains($s, 'Notice published. 1 guardian notified'));
+        $this->actingAs($this->adminA)->post(route('notices.store'), $form)->assertRedirect(route('notices.index'))
+            ->assertSessionHas('status', fn ($s) => str_contains($s, 'already published'));
+
+        $this->assertSame(1, Notice::count());
+        $this->assertSame(1, Notification::where('user_id', $this->northParent->id)->where('type', 'notice')->count());
+
+        // A new form (new token) is a new notice.
+        $this->actingAs($this->adminA)->post(route('notices.store'), ['submission_token' => (string) Str::uuid()] + $form);
+        $this->assertSame(2, Notice::count());
+        $this->assertSame(2, Notification::where('user_id', $this->northParent->id)->where('type', 'notice')->count());
+    }
+
+    public function test_the_database_refuses_a_second_notice_with_the_same_token(): void
+    {
+        $token = (string) Str::uuid();
+        $row = ['provider_id' => $this->alpha->id, 'title' => 'T', 'body' => 'B', 'submission_token' => $token, 'created_at' => now(), 'updated_at' => now()];
+
+        \Illuminate\Support\Facades\DB::table('notices')->insert($row);
+        $this->expectException(\Illuminate\Database\UniqueConstraintViolationException::class);
+        \Illuminate\Support\Facades\DB::table('notices')->insert($row);
+    }
+
+    public function test_a_missing_or_malformed_token_is_rejected(): void
+    {
+        $form = ['route_id' => 'all', 'title' => 'T', 'body' => 'B'];
+
+        $this->actingAs($this->adminA)->post(route('notices.store'), $form)->assertSessionHasErrors('submission_token');
+        $this->actingAs($this->adminA)->post(route('notices.store'), $form + ['submission_token' => 'not-a-uuid'])->assertSessionHasErrors('submission_token');
+        $this->assertSame(0, Notice::count());
+    }
+
+    public function test_the_publish_form_carries_a_fresh_token(): void
+    {
+        $first = $this->actingAs($this->adminA)->get(route('notices.create'))->assertOk()->getContent();
+        $second = $this->actingAs($this->adminA)->get(route('notices.create'))->getContent();
+
+        preg_match('/name="submission_token" value="([0-9a-f-]{36})"/', $first, $a);
+        preg_match('/name="submission_token" value="([0-9a-f-]{36})"/', $second, $b);
+
+        $this->assertNotEmpty($a);
+        $this->assertNotSame($a[1], $b[1]);
+    }
+
+    public function test_a_deactivated_guardian_is_not_notified_or_counted(): void
+    {
+        $this->northParent->update(['is_active' => false]);
+
+        $this->actingAs($this->adminA)
+            ->post(route('notices.store'), ['submission_token' => (string) Str::uuid(), 'route_id' => $this->north->id, 'title' => 'Road works', 'body' => 'Detour'])
+            ->assertSessionHas('status', fn ($s) => str_contains($s, '0 guardians notified'));
+
+        $this->assertSame(1, Notice::count()); // still published
+        $this->assertSame(0, Notification::where('user_id', $this->northParent->id)->count());
     }
 
     private function makeUser(Provider $provider, string $role, string $slug): User

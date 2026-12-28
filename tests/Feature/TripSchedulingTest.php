@@ -174,17 +174,19 @@ class TripSchedulingTest extends TestCase
         $trip = $this->startedMorningTrip('07:00');
         $this->trips->recordStopArrival($trip->tripStops[0], $this->at('07:01'), $this->at('07:01'));
 
-        // Lalmatia (stop 2) is reached 16 min late: Tanvir's children board here, Farhana's daughter boards later at Shyamoli.
+        // Lalmatia (stop 2) is reached 16 min late. Tanvir's children board right here, so they are not told the bus
+        // is late (it has arrived); Farhana's daughter boards later at Shyamoli, so she is.
         $this->trips->recordStopArrival($trip->tripStops[1], $this->at('07:26'), $this->at('07:26'));
 
         $this->assertTrue(Notification::where('user_id', $this->user('dispatcher@example.com')->id)->where('type', 'delay_alert')->exists());
-        $this->assertTrue(Notification::where('user_id', $this->user('guardian@example.com')->id)->where('type', 'bus_delay')->exists());
+        $this->assertFalse(Notification::where('user_id', $this->user('guardian@example.com')->id)->where('type', 'bus_delay')->exists());
         $this->assertTrue(Notification::where('user_id', $this->user('guardian2@example.com')->id)->where('type', 'bus_delay')->exists());
 
-        // Stop 4 only: Tanvir's children are already on board, so only Farhana is told.
+        // Shyamoli (stop 4) is 20 min overdue and the bus has not reached it: Tanvir's children are already on board,
+        // so only Farhana, who is waiting there, is told.
         Notification::query()->delete();
         $this->trips->recordStopArrival($trip->tripStops[2], $this->at('07:31'), $this->at('07:31'));
-        $this->trips->recordStopArrival($trip->tripStops[3], $this->at('08:05'), $this->at('08:05'));
+        $this->trips->detectOverdueStops($this->at('07:50'));
 
         $this->assertFalse(Notification::where('user_id', $this->user('guardian@example.com')->id)->where('type', 'bus_delay')->exists());
         $this->assertTrue(Notification::where('user_id', $this->user('guardian2@example.com')->id)->where('type', 'bus_delay')->exists());

@@ -14,6 +14,8 @@ class PaymentAttempt extends Model
     public const FAILED = 'failed';
     /** The gateway took the money but the invoice could not take it and the refund did not go through: the office must refund it. */
     public const REFUND_DUE = 'refund_due';
+    /** A refund_due payment the office has since returned (through the gateway or by hand). */
+    public const REFUNDED = 'refunded';
 
     protected $guarded = [];
 
@@ -23,6 +25,7 @@ class PaymentAttempt extends Model
             'amount' => 'decimal:2',
             'expires_at' => 'datetime',
             'completed_at' => 'datetime',
+            'refunded_at' => 'datetime',
             'wallet_number' => 'encrypted',
         ];
     }
@@ -41,6 +44,11 @@ class PaymentAttempt extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    public function refunder(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'refunded_by');
     }
 
     public function isPending(): bool

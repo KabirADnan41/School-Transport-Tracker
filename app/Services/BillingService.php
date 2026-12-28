@@ -19,10 +19,12 @@ class BillingService
     /**
      * Create one invoice per riding student for the month ("YYYY-MM").
      * Safe to run more than once: students already billed are skipped.
+     * A due date that has already passed is replaced by one a few days ahead, unless $keepPastDueDate
+     * (only the demo seeder, which builds an overdue history, asks for that).
      *
      * @return array{created: list<Invoice>, skipped: list<string>}
      */
-    public function generateMonthlyInvoices(int $providerId, string $month): array
+    public function generateMonthlyInvoices(int $providerId, string $month, bool $keepPastDueDate = false): array
     {
         if (! preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $month)) {
             throw ValidationException::withMessages(['month' => 'The month must look like 2026-11.']);
@@ -39,6 +41,12 @@ class BillingService
 
         $start = CarbonImmutable::createFromFormat('!Y-m', $month);
         $dueDate = $start->day(min(config('transport.billing.due_day'), $start->daysInMonth));
+
+        // Billing last month after its due day has passed: a due date in the past would suspend every family at the
+        // next nightly check, before they had seen the invoice. Give them a normal chance to pay first.
+        if (! $keepPastDueDate && $dueDate->lessThan($today = CarbonImmutable::today())) {
+            $dueDate = $today->addDays((int) config('transport.billing.catch_up_days'));
+        }
         $result = ['created' => [], 'skipped' => []];
 
         $students = Student::query()
@@ -95,7 +103,7 @@ class BillingService
      * Record a full or partial payment and update the invoice status.
      * Paying off the last overdue invoice lifts a suspension straight away.
      *
-     * @param  array{amount: numeric, method: string, transaction_id?: ?string, paid_at?: mixed}  $data
+     * @param  array{amount: numeric, method: string, source?: string, transaction_id?: ?string, paid_at?: mixed}  $data
      */
     public function recordPayment(Invoice $invoice, array $data, ?User $recordedBy = null): Payment
     {
@@ -129,6 +137,7 @@ class BillingService
                 'recorded_by' => $recordedBy?->id,
                 'amount' => $amount,
                 'method' => $data['method'],
+                'source' => $data['source'] ?? Payment::SOURCE_OFFICE,
                 'transaction_id' => $transactionId,
                 'transaction_key' => $transactionId === null ? null : mb_strtolower($transactionId),
                 'paid_at' => $data['paid_at'] ?? now(),
@@ -164,7 +173,7 @@ class BillingService
                 throw ValidationException::withMessages(['payment' => 'This payment is already voided.']);
             }
 
-            if ($payment->recorded_by === null) {
+            if ($payment->isOnline()) {
                 throw ValidationException::withMessages(['payment' => 'An online payment cannot be voided here. Refund it through the payment gateway.']);
             }
 
@@ -227,7 +236,7 @@ class BillingService
                     $total = number_format($owing->sum(fn (Invoice $i) => (float) $i->balance()), 2);
                     $months = $owing->pluck('billing_month')->implode(', ');
                     $this->notifyGuardians($student, 'service_suspended', 'Transport service suspended',
-                        "Transport for {$student->name} is suspended because BDT {$total} ({$months}) is more than {$graceDays} days overdue. Service resumes as soon as the dues are paid.");
+                        "Transport for {$student->name} is suspended because BDT {$total} ({$months}) is {$graceDays} or more days overdue. Service resumes as soon as the dues are paid.");
                     $result['suspended'][] = $student->name;
                 } elseif ($owing->isEmpty() && $student->isSuspended()) {
                     $student->liftSuspension();
