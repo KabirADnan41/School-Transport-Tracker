@@ -24,7 +24,7 @@ class DashboardController extends Controller
             ['alerts.index', 'Alerts', 'Delay alerts and their likely causes'],
             ['invoices.index', 'Invoices', 'Monthly transport fee billing'],
             ['dues.index', 'Dues', 'Overdue accounts and suspensions'],
-            ['notices.index', 'Notices', 'Not implemented yet'],
+            ['notices.index', 'Notices', 'Broadcast notices to guardians'],
             ['notifications.index', 'Notifications', 'Your alerts and messages'],
         ],
         User::ROLE_DISPATCHER => [
@@ -39,7 +39,7 @@ class DashboardController extends Controller
             ['incidents.index', 'Incidents', 'Reported incidents and resolutions'],
             ['route-changes.index', 'Route Changes', 'Review guardian route-change requests'],
             ['absences.index', 'Absences', 'Planned student absences'],
-            ['notices.index', 'Notices', 'Not implemented yet'],
+            ['notices.index', 'Notices', 'Broadcast notices to guardians'],
             ['notifications.index', 'Notifications', 'Your alerts and messages'],
         ],
         User::ROLE_DRIVER => [
@@ -61,7 +61,7 @@ class DashboardController extends Controller
             ['handover.pin', 'Handover PIN', "Today's code to release your child to you"],
             ['route-changes.index', 'Route Change', 'Request a new route or stop'],
             ['invoices.index', 'Fees', 'Invoices and payments'],
-            ['notices.index', 'Notices', 'Not implemented yet'],
+            ['notices.index', 'Notices', 'Announcements from your provider'],
             ['notifications.index', 'Notifications', 'Alerts about your child and the bus'],
         ],
     ];
