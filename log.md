@@ -782,3 +782,5 @@ Not verified / limitations
 **Verification:** new tests failed first; SQLite and MySQL 8.0.46 suites pass (379 tests). Browser and independent review: pending at time of writing.
 
 **Review corrections:** a plain header link to `/notifications` (no count, no unread state) so alerts are reachable from every page; a test for it, the dashboard tile and the guest redirect. Not changed: README still mentions absence requests (owner: do not modify README); unused `Notification::markAsRead()` left in place.
+
+**Final verification:** MySQL 8.0.46: 380 tests, 2356 assertions, no failures (the dashboard assertion was tightened afterwards and its file re-run on SQLite). Browser on this branch: all suites pass except `c_team` 39/44; the same five F17/F18 steps fail identically on unchanged `main`, because that script expects billing rules that are not merged. `c_new4` 9/9 (one earlier failure was cancelled map tiles). Secret scan clean. Independent review and re-check: pass with suggestions.
