@@ -285,6 +285,17 @@ class TripService
      */
     public function recordStopArrival(TripStop $tripStop, ?CarbonInterface $at = null, ?CarbonInterface $now = null): ?Alert
     {
+        // Locked, so two phones marking the same stop at once cannot both succeed.
+        return DB::transaction(function () use ($tripStop, $at, $now) {
+            TripStop::query()->lockForUpdate()->find($tripStop->id);
+            $tripStop->refresh();
+
+            return $this->markArrivedLocked($tripStop, $at, $now);
+        });
+    }
+
+    private function markArrivedLocked(TripStop $tripStop, ?CarbonInterface $at, ?CarbonInterface $now): ?Alert
+    {
         $trip = $tripStop->trip;
 
         if ($trip->status !== Trip::STATUS_IN_PROGRESS) {
@@ -401,7 +412,11 @@ class TripService
                 ->where('trip_stop_id', $tripStop->id)
                 ->whereIn('status', [Alert::STATUS_OPEN, Alert::STATUS_ACKNOWLEDGED])
                 ->get()
-                ->each->resolve();
+                ->each(function (Alert $alert) {
+                    $alert->resolve();
+                    // Closed by the system, so it may reopen if the stop is corrected back to late.
+                    $alert->update(['auto_resolved' => true]);
+                });
 
             return null;
         }
@@ -513,12 +528,17 @@ class TripService
             return ['alert' => $alert, 'notified' => true];
         }
 
-        if ($alert->status === Alert::STATUS_RESOLVED) {
+        // Closed by a person: it stays closed. Closed by a correction to on time: the bus is late again, so open it anew.
+        $reopened = $alert->status === Alert::STATUS_RESOLVED && $alert->auto_resolved;
+
+        if ($alert->status === Alert::STATUS_RESOLVED && ! $reopened) {
             return ['alert' => $alert, 'notified' => false];
         }
 
-        $escalated = self::SEVERITY_ORDER[$severity] > self::SEVERITY_ORDER[$alert->severity];
-        $alert->update($attributes);
+        $escalated = $reopened || self::SEVERITY_ORDER[$severity] > self::SEVERITY_ORDER[$alert->severity];
+        $alert->update($attributes + ($reopened
+            ? ['status' => Alert::STATUS_OPEN, 'acknowledged_at' => null, 'resolved_at' => null, 'auto_resolved' => false]
+            : []));
 
         if ($escalated) {
             $this->notifyDelay($alert, $trip, $tripStop);
@@ -552,9 +572,10 @@ class TripService
             $alert->message.($topCause ? " Most likely cause: {$topCause}." : ''),
         );
 
-        // Guardians whose children are picked up / dropped at this stop or a later one.
+        // Guardians whose children are picked up / dropped at a stop the bus has still to reach: this one too
+        // while it is only overdue, but not once it has been reached (those children are already with the bus).
         $upcomingStopIds = $trip->tripStops()
-            ->where('stop_order', '>=', $tripStop->stop_order)
+            ->where('stop_order', $tripStop->arrived_at !== null ? '>' : '>=', $tripStop->stop_order)
             ->pluck('stop_id');
 
         $students = Student::query()

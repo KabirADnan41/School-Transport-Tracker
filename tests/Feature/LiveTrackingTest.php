@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Alert;
 use App\Models\LocationPing;
+use App\Models\Notification;
 use App\Models\Provider;
 use App\Models\Route;
 use App\Models\Trip;
@@ -417,6 +418,82 @@ class LiveTrackingTest extends TestCase
         $alert->refresh();
         $this->assertSame(Alert::STATUS_RESOLVED, $alert->status);
         $this->assertNotNull($alert->resolved_at);
+    }
+
+    public function test_an_alert_closed_by_a_correction_opens_again_when_the_stop_is_corrected_back_to_late(): void
+    {
+        $this->at('2026-11-16 06:58:00');
+        $this->trips->startTrip($this->dhanmondi);
+        $this->at('2026-11-16 07:00:00');
+        $this->trips->recordStopArrival($this->stop('Dhanmondi 27'));
+        $this->at('2026-11-16 07:30:00');
+        $this->trips->recordStopArrival($this->stop('Lalmatia Block D'));
+
+        $alert = Alert::where('trip_stop_id', $this->stop('Lalmatia Block D')->id)->firstOrFail();
+        $this->assertSame(Alert::STATUS_OPEN, $alert->status);
+
+        $this->at('2026-11-16 07:31:00');
+        $this->trips->correctStopArrival($this->stop('Lalmatia Block D'), Carbon::parse('2026-11-16 07:12:00'));
+        $this->assertSame(Alert::STATUS_RESOLVED, $alert->fresh()->status);
+
+        // Told again: the bus really was late after all.
+        Notification::query()->delete();
+        $this->trips->correctStopArrival($this->stop('Lalmatia Block D'), Carbon::parse('2026-11-16 07:30:00'));
+
+        $this->assertSame(Alert::STATUS_OPEN, $alert->fresh()->status);
+        $this->assertNull($alert->fresh()->resolved_at);
+        $this->assertSame(1, Alert::where('trip_stop_id', $this->stop('Lalmatia Block D')->id)->count());
+        $this->assertTrue(Notification::where('type', 'delay_alert')->exists());
+
+        // Saving the same late time again does not tell anyone a second time.
+        Notification::query()->delete();
+        $this->trips->correctStopArrival($this->stop('Lalmatia Block D'), Carbon::parse('2026-11-16 07:30:00'));
+        $this->assertSame(0, Notification::where('type', 'delay_alert')->count());
+    }
+
+    public function test_an_alert_closed_by_a_person_stays_closed_when_the_stop_is_corrected(): void
+    {
+        $this->at('2026-11-16 06:58:00');
+        $this->trips->startTrip($this->dhanmondi);
+        $this->at('2026-11-16 07:00:00');
+        $this->trips->recordStopArrival($this->stop('Dhanmondi 27'));
+        $this->at('2026-11-16 07:30:00');
+        $this->trips->recordStopArrival($this->stop('Lalmatia Block D'));
+
+        Alert::where('trip_stop_id', $this->stop('Lalmatia Block D')->id)->firstOrFail()->resolve();
+
+        $this->at('2026-11-16 07:31:00');
+        $this->trips->correctStopArrival($this->stop('Lalmatia Block D'), Carbon::parse('2026-11-16 07:29:00'));
+
+        $this->assertSame(Alert::STATUS_RESOLVED, Alert::where('trip_stop_id', $this->stop('Lalmatia Block D')->id)->firstOrFail()->status);
+    }
+
+    public function test_a_late_arrival_does_not_tell_the_guardians_of_the_stop_the_bus_just_reached(): void
+    {
+        $this->at('2026-11-16 06:58:00');
+        $this->trips->startTrip($this->dhanmondi);
+        $this->at('2026-11-16 07:00:00');
+        $this->trips->recordStopArrival($this->stop('Dhanmondi 27'));
+        $this->at('2026-11-16 07:30:00');
+        $this->trips->recordStopArrival($this->stop('Lalmatia Block D'));
+
+        // Lalmatia: Tanvir's children are being picked up now. Rumana (Shyamoli) still has the bus to wait for.
+        $this->assertFalse(Notification::where('user_id', $this->user('guardian@example.com')->id)->where('type', 'bus_delay')->exists());
+        $this->assertTrue(Notification::where('user_id', $this->user('guardian2@example.com')->id)->where('type', 'bus_delay')->exists());
+    }
+
+    public function test_a_deactivated_guardian_account_is_not_sent_delay_notices(): void
+    {
+        $this->user('guardian2@example.com')->update(['is_active' => false]);
+
+        $this->at('2026-11-16 06:58:00');
+        $this->trips->startTrip($this->dhanmondi);
+        $this->at('2026-11-16 07:00:00');
+        $this->trips->recordStopArrival($this->stop('Dhanmondi 27'));
+        $this->at('2026-11-16 07:30:00');
+        $this->trips->recordStopArrival($this->stop('Lalmatia Block D'));
+
+        $this->assertSame(0, Notification::where('user_id', $this->user('guardian2@example.com')->id)->where('type', 'bus_delay')->count());
     }
 
     private function at(string $time): void

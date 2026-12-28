@@ -72,7 +72,7 @@ class NotificationService
             ->loadMissing('guardians.user')
             ->toBase()
             ->flatMap(fn (Student $student) => $student->guardians->pluck('user'))
-            ->filter()
+            ->filter(fn (?User $user) => $user?->is_active)
             ->unique('id')
             ->values();
     }
