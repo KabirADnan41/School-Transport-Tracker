@@ -237,9 +237,9 @@ class ReconciliationTest extends TestCase
         $this->endTrip()->assertSessionHasErrors('trip');
         $this->assertStringContainsString('Chitra Das', $this->mismatchAlerts()->sole()->message);
 
-        // Rows saved while F12 existed are kept but change nothing: no hint, and marking is confirmed as usual.
+        // A planned absence (F12) is only a label: marking is confirmed as usual and the child still has to be marked.
         $this->actingAs($this->attendant)->get(route('boarding.index'))
-            ->assertDontSee('Planned absence')
+            ->assertSee('Planned absence')
             ->assertSee("Mark Chitra Das as Absent?");
 
         $this->mark($chitra, 'absent');

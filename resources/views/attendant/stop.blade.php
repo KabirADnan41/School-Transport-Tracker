@@ -68,6 +68,9 @@
                                         <span class="text-gray-500">· Stop: {{ $student->stop?->name ?? 'none' }}</span>
                                     @endif
                                     @include('partials.badge', ['tone' => $markTone[$mark] ?? 'amber', 'label' => BoardingEvent::BOARDING_MARKS[$mark] ?? 'Not marked'])
+                                    @if ($roster['planned']->has($student->id))
+                                        @include('partials.badge', ['tone' => 'blue', 'label' => 'Planned absence'])
+                                    @endif
                                     @if (! $active && $event)
                                         @include('partials.badge', ['tone' => 'red', 'label' => ucfirst($student->status).' · Check with dispatcher'])
                                     @elseif ($student->isSuspended())
