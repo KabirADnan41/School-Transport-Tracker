@@ -71,10 +71,10 @@
                                     @if ($roster['planned']->has($student->id))
                                         @include('partials.badge', ['tone' => 'blue', 'label' => 'Planned absence'])
                                     @endif
-                                    @if (! $active && $event)
-                                        @include('partials.badge', ['tone' => 'red', 'label' => ucfirst($student->status).' · Check with dispatcher'])
-                                    @elseif ($student->isSuspended())
+                                    @if ($student->isSuspended())
                                         @include('partials.badge', ['tone' => 'red', 'label' => 'Suspended · Do not board'])
+                                    @elseif (! $active && $event)
+                                        @include('partials.badge', ['tone' => 'red', 'label' => ucfirst($student->status).' · Check with dispatcher'])
                                     @endif
                                     @unless ($open)
                                         @include('partials.badge', ['tone' => 'gray', 'label' => $event->dropped_off_at ? 'Handed over' : 'No one at stop'])
@@ -102,7 +102,7 @@
                                             </div>
                                         @endif
                                         @foreach (BoardingEvent::BOARDING_MARKS as $value => $label)
-                                            @continue($value === BoardingEvent::BOARDING_BOARDED && ! ($mayMark && ($active || $event)))
+                                            @continue($value === BoardingEvent::BOARDING_BOARDED && ! ($mayMark && ($active || ($event && ! $student->isSuspended()))))
                                             @php
                                                 $oneTap = ! $marked && $value === BoardingEvent::BOARDING_BOARDED && $active;
                                                 $caution = $value === BoardingEvent::BOARDING_BOARDED && ! $active ? "{$student->name} is {$student->status}. " : '';

@@ -332,6 +332,22 @@ class BoardingAttendanceTest extends TestCase
         $this->assertSame(BoardingEvent::BOARDING_NO_SHOW, BoardingEvent::sole()->boarding_status);
     }
 
+    public function test_a_child_already_on_the_roster_cannot_board_once_suspended(): void
+    {
+        $this->mark('no_show');
+        $this->student->update(['status' => Student::STATUS_SUSPENDED]);
+
+        $this->mark('boarded')->assertSessionHasErrors('boarding');
+        $this->assertSame(BoardingEvent::BOARDING_NO_SHOW, BoardingEvent::sole()->boarding_status);
+
+        $this->actingAs($this->attendant)->get(route('boarding.index'))->assertSee('Do not board');
+
+        // Once the dues are paid and service is restored, boarding works again.
+        $this->student->update(['status' => Student::STATUS_ACTIVE]);
+        $this->mark('boarded')->assertSessionHas('status');
+        $this->assertSame(BoardingEvent::BOARDING_BOARDED, BoardingEvent::sole()->boarding_status);
+    }
+
     public function test_only_students_of_this_route_and_stop_can_be_marked(): void
     {
         $this->mark('boarded', tripStop: $this->otherTripStop)->assertNotFound();

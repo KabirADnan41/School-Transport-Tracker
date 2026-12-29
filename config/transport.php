@@ -64,6 +64,9 @@ return [
         // A location older than this is shown as "last seen" rather than live.
         'stale_after_seconds' => 60,
 
+        // GPS pings are kept this many days, then deleted by tracking:prune-pings.
+        'retention_days' => (int) env('TRACKING_RETENTION_DAYS', 30),
+
         // Number of recent pings drawn as the bus's trail on the map.
         'trail_length' => 60,
     ],
@@ -165,6 +168,31 @@ return [
         // Reminders go out when an unpaid invoice is this many days late (negative = before the
         // due date). A final warning for the day before suspension is always added.
         'reminder_days' => [-3, 0, 7],
+    ],
+
+    // Text messages through TextBee. SMS_DRIVER=log (default) only writes them to the log.
+    'sms' => [
+        'driver' => env('SMS_DRIVER', 'log'), // log | textbee
+        'country_code' => env('SMS_COUNTRY_CODE', '880'),
+        'max_length' => 300,
+
+        // For demos: send every text to this one number instead of the guardians' own.
+        'redirect_to' => env('SMS_REDIRECT_TO'),
+
+        // Notification types that are also texted to the guardian's phone (the rest stay in-app).
+        'types' => [
+            'payment_reminder', 'service_suspended', 'service_restored', 'invoice',
+            'payment_received', 'bus_delay', 'unattended_drop', 'notice',
+        ],
+
+        'textbee' => [
+            'base_url' => env('TEXTBEE_BASE_URL', 'https://api.textbee.dev/api/v1'),
+            'api_key' => env('TEXTBEE_API_KEY'),
+            'device_id' => env('TEXTBEE_DEVICE_ID'),
+            'timeout' => 5,
+            // Windows PHP often has no certificate list: point this at one (same setting as routing).
+            'ca_bundle' => env('TEXTBEE_CA_BUNDLE', env('TRANSPORT_ROUTING_CA_BUNDLE')),
+        ],
     ],
 
 ];

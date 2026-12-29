@@ -220,10 +220,13 @@
                                 <span>
                                     <span class="font-medium">{{ $student->name }}</span>
                                     <span class="text-gray-500">· Stop: {{ $student->stop?->name ?? '—' }}</span>
-                                    @if ($student->status !== \App\Models\Student::STATUS_ACTIVE)
+                                    @if ($student->isSuspended())
+                                        @include('partials.badge', ['tone' => 'red', 'label' => 'Suspended · Do not board'])
+                                    @elseif ($student->status !== \App\Models\Student::STATUS_ACTIVE)
                                         @include('partials.badge', ['tone' => 'red', 'label' => ucfirst($student->status).' · Check with dispatcher'])
                                     @endif
                                 </span>
+                                @unless ($student->isSuspended())
                                 <form method="POST" action="{{ route('handover.board', [$group['trip'], $student]) }}"
                                       @if ($student->status !== \App\Models\Student::STATUS_ACTIVE) onsubmit="return confirm({{ Js::from("{$student->name} is {$student->status}. Mark on van anyway?") }})" @endif>
                                     @csrf
@@ -231,6 +234,7 @@
                                         Mark on van
                                     </button>
                                 </form>
+                                @endunless
                             </li>
                         @endforeach
                     </ul>
