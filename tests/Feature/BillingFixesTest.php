@@ -86,10 +86,10 @@ class BillingFixesTest extends TestCase
         $this->billing->generateMonthlyInvoices($this->provider->id, '2026-12');
         $this->assertSame('2026-12-10', $this->invoice('Arif Ahmed', '2026-12')->due_date->toDateString());
 
-        // Suspension only comes after the grace period from the new due date (27 Nov + 15 days).
-        $this->at('2026-12-11 07:00:00');
+        // Suspension only comes after the grace period from the new due date (27 Nov + 7 days).
+        $this->at('2026-12-03 07:00:00');
         $this->assertSame([], $this->billing->enforceOverdueSuspensions($this->provider->id)['suspended']);
-        $this->at('2026-12-12 07:00:00');
+        $this->at('2026-12-04 07:00:00');
         $this->assertCount(6, $this->billing->enforceOverdueSuspensions($this->provider->id)['suspended']);
     }
 
@@ -97,24 +97,24 @@ class BillingFixesTest extends TestCase
 
     public function test_a_reminder_a_missed_day_is_made_up_the_next_time_the_job_runs(): void
     {
-        // The job did not run from 7 to 19 Oct. Fees were due 10 Oct, so on the 20th they are 10 days late.
-        $this->at('2026-10-20 08:00:00');
+        // The job did not run from 7 to 12 Oct. Fees were due 10 Oct, so on the 13th they are 3 days late.
+        $this->at('2026-10-13 08:00:00');
         $this->assertSame(3, $this->billing->sendDueReminders($this->provider->id));
-        $this->assertTrue(Notification::where('type', 'payment_reminder')->where('body', 'like', '%10 days overdue%')->exists());
+        $this->assertTrue(Notification::where('type', 'payment_reminder')->where('body', 'like', '%3 days overdue%')->exists());
         $this->assertSame(0, $this->billing->sendDueReminders($this->provider->id)); // not repeated
 
-        $this->at('2026-10-24 08:00:00'); // a day the job misses would still be caught by the final warning
+        $this->at('2026-10-16 08:00:00'); // a day the job misses would still be caught by the final warning
         $this->assertSame(3, $this->billing->sendDueReminders($this->provider->id));
         $this->assertTrue(Notification::where('body', 'like', '%suspended tomorrow%')->exists());
 
         // Past the grace period the suspension notice takes over: no more reminders.
-        $this->at('2026-10-25 08:00:00');
+        $this->at('2026-10-17 08:00:00');
         $this->assertSame(0, $this->billing->sendDueReminders($this->provider->id));
     }
 
     public function test_the_final_warning_is_sent_even_if_the_earlier_reminders_were_missed(): void
     {
-        $this->at('2026-10-24 08:00:00');
+        $this->at('2026-10-16 08:00:00');
         $this->assertSame(3, $this->billing->sendDueReminders($this->provider->id));
         $this->assertSame(3, Notification::where('type', 'payment_reminder')->where('body', 'like', '%suspended tomorrow%')->count());
     }
@@ -167,7 +167,7 @@ class BillingFixesTest extends TestCase
         $second->guardian->students()->attach($this->student('Nabil Islam'));
         $invoice = $this->invoice('Nabil Islam', '2026-10');
 
-        $this->at('2026-10-17 08:00:00');
+        $this->at('2026-10-13 08:00:00');
         $this->billing->sendDueReminders($this->provider->id);
         $this->assertTrue(Notification::where('user_id', $second->id)->where('type', 'payment_reminder')->where('body', 'like', '%Nabil Islam%')->exists());
         $this->assertTrue(Notification::where('user_id', $this->user('guardian2@example.com')->id)->where('type', 'payment_reminder')->where('body', 'like', '%Nabil Islam%')->exists());
@@ -250,5 +250,65 @@ class BillingFixesTest extends TestCase
     private function invoice(string $student, string $month): Invoice
     {
         return Invoice::where('student_id', $this->student($student)->id)->where('billing_month', $month)->firstOrFail();
+    }
+
+    // The 7-day deadline
+
+    public function test_service_is_suspended_exactly_7_days_after_the_due_date(): void
+    {
+        $this->at('2026-10-16 07:00:00'); // fees were due 10 Oct: 6 days late
+        $this->assertSame([], $this->billing->enforceOverdueSuspensions($this->provider->id)['suspended']);
+
+        $this->at('2026-10-17 07:00:00'); // 7 days late
+        $suspended = $this->billing->enforceOverdueSuspensions($this->provider->id)['suspended'];
+        $this->assertEqualsCanonicalizing(['Nabil Islam', 'Ishraq Chowdhury', 'Rumana Islam'], $suspended);
+    }
+
+    public function test_a_suspended_child_gets_no_more_invoices_reminders_or_notices(): void
+    {
+        $nabil = $this->student('Nabil Islam');
+        $this->at('2026-10-17 07:00:00');
+        $this->billing->enforceOverdueSuspensions($this->provider->id);
+        $this->assertTrue($nabil->fresh()->isSuspended());
+        $before = Notification::where('student_id', $nabil->id)->count();
+
+        $this->at('2026-11-01 06:00:00');
+        $result = $this->billing->generateMonthlyInvoices($this->provider->id, '2026-11');
+        $this->assertNull(Invoice::where('student_id', $nabil->id)->where('billing_month', '2026-11')->first());
+        $this->assertTrue(collect($result['skipped'])->contains(fn ($m) => str_contains($m, 'Nabil Islam') && str_contains($m, 'suspended')));
+
+        $this->at('2026-11-07 08:00:00'); // days later, still unpaid
+        $this->billing->sendDueReminders($this->provider->id);
+        $this->billing->enforceOverdueSuspensions($this->provider->id);
+
+        $this->assertSame($before, Notification::where('student_id', $nabil->id)->count());
+    }
+
+    public function test_paying_lifts_the_suspension_and_removes_the_old_billing_notices(): void
+    {
+        $nabil = $this->student('Nabil Islam');
+        $rumana = $this->student('Rumana Islam');
+        $guardian = $this->user('guardian2@example.com');
+
+        $this->at('2026-10-13 08:00:00');
+        $this->billing->sendDueReminders($this->provider->id);
+        $this->at('2026-10-17 07:00:00');
+        $this->billing->enforceOverdueSuspensions($this->provider->id);
+
+        $mine = fn ($student, $type) => Notification::where('user_id', $guardian->id)->where('student_id', $student->id)->where('type', $type);
+        $this->assertTrue($mine($nabil, 'service_suspended')->exists());
+        $this->assertTrue($mine($nabil, 'payment_reminder')->exists());
+
+        $this->billing->recordPayment($this->invoice('Nabil Islam', '2026-10'), ['amount' => 4000, 'method' => 'cash']);
+
+        $this->assertFalse($nabil->fresh()->isSuspended());
+        $this->assertFalse($mine($nabil, 'service_suspended')->exists());
+        $this->assertFalse($mine($nabil, 'payment_reminder')->exists());
+        $this->assertTrue($mine($nabil, 'service_restored')->exists()); // the confirmation stays
+
+        // Rumana still owes: her suspension notice and reminders stay.
+        $this->assertTrue($rumana->fresh()->isSuspended());
+        $this->assertTrue($mine($rumana, 'service_suspended')->exists());
+        $this->assertTrue($mine($rumana, 'payment_reminder')->exists());
     }
 }

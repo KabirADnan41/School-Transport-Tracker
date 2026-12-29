@@ -115,17 +115,7 @@
                             </span>
                         </div>
                         @if ($s->arrived_at && $running)
-                            <details class="mt-1 text-xs">
-                                <summary class="cursor-pointer text-gray-500 hover:text-gray-800">Wrong time? Change it</summary>
-                                <form method="POST" action="{{ route('trip-stops.arrival.update', $s) }}" class="mt-2 flex items-center gap-2">
-                                    @csrf
-                                    @method('PATCH')
-                                    <label class="sr-only" for="arrived-{{ $s->id }}">Arrival time at {{ $s->stop->name }}</label>
-                                    <input id="arrived-{{ $s->id }}" type="time" name="arrived_time" value="{{ $s->arrived_at->format('H:i') }}" required
-                                           class="rounded-lg border border-gray-300 px-2 py-1 text-sm">
-                                    <button class="rounded-lg bg-gray-900 px-3 py-1.5 font-semibold text-white hover:bg-gray-700">Save</button>
-                                </form>
-                            </details>
+                            <p class="mt-1 text-xs text-gray-500">Wrong time? Ask dispatch to change it.</p>
                         @endif
                     </li>
                 @endforeach
@@ -151,7 +141,6 @@ document.addEventListener('DOMContentLoaded', function () {
     const STOPS = @json($trip->tripStops->map(fn ($s) => [$s->stop->latitude, $s->stop->longitude])->values());
     const STOP_NAMES = @json($trip->tripStops->map(fn ($s) => e($s->stop_order.'. '.$s->stop->name))->values()); // Leaflet tooltips render HTML
     const REACHED = {{ $reached }};
-    const LAST_REACHED = {{ max(0, $reached - 1) }};
     const TICKS_PER_SEGMENT = 6; // about one minute between stops at 10 s per fix
 
     const dot = document.getElementById('gps-dot');
@@ -270,21 +259,48 @@ document.addEventListener('DOMContentLoaded', function () {
         return path[path.length - 1];
     }
 
-    // Moves from the last stop reached towards the next one, then waits there for "Arrived".
+    // The bus starts on the stop it last reached (pressing "Arrived" puts it exactly there), drives
+    // to the next stop, then waits there for "Arrived". Before the first stop it comes in from
+    // about 400 m down the road.
     function simulatedFix() {
-        const from = STOPS[LAST_REACHED];
-        const to = STOPS[Math.min(LAST_REACHED + 1, STOPS.length - 1)];
-        if (!from || !to) return null;
+        let from, to, road = null;
+        if (REACHED >= STOPS.length) {
+            from = to = STOPS[STOPS.length - 1]; // every stop reached: stay at the last one
+        } else if (REACHED === 0) {
+            to = STOPS[0];
+            const after = STOPS[1];
+            const dLat = after ? to[0] - after[0] : 1, dLng = after ? to[1] - after[1] : 0;
+            const size = Math.hypot(dLat, dLng) || 1;
+            from = to && to[0] !== null ? [to[0] + dLat / size * 0.004, to[1] + dLng / size * 0.004] : null;
+        } else {
+            from = STOPS[REACHED - 1];
+            to = STOPS[REACHED];
+            road = ROAD_LEGS && ROAD_LEGS[REACHED - 1] && ROAD_LEGS[REACHED - 1].length > 1 ? ROAD_LEGS[REACHED - 1] : null;
+        }
+        if (!from || !to || from[0] === null || to[0] === null) return null;
+        const f = simTick / TICKS_PER_SEGMENT; // 0 on the first fix: exactly on the stop it left
         simTick = Math.min(simTick + 1, TICKS_PER_SEGMENT);
-        const f = simTick / TICKS_PER_SEGMENT;
         // Drive along the road between the two stops (a straight line only if there is no road path).
-        const road = ROAD_LEGS && ROAD_LEGS[LAST_REACHED] && ROAD_LEGS[LAST_REACHED].length > 1 ? ROAD_LEGS[LAST_REACHED] : [from, to];
-        const p = pointAlong(road, f);
+        const p = pointAlong(road || [from, to], f);
         return { latitude: p[0], longitude: p[1], speed_kmh: null };
     }
 
+    // After "Arrived" the bus sits on that stop. The device's own GPS only takes over once it has
+    // really moved (HOLD_METRES from where it was when the stop was marked), so a laptop that is not
+    // in the van, or a phone with a sloppy fix, does not pull the bus icon off the stop.
+    const HOLD_METRES = 100;
+    let holdAnchor = null, holdReleased = false;
+
+    function heldFix(real) {
+        const stop = REACHED > 0 ? STOPS[REACHED - 1] : null;
+        if (!RUNNING || !real || !stop || stop[0] === null) return real;
+        if (!holdAnchor) holdAnchor = { latitude: real.latitude, longitude: real.longitude };
+        if (!holdReleased && metres(holdAnchor.latitude, holdAnchor.longitude, real.latitude, real.longitude) >= HOLD_METRES) holdReleased = true;
+        return holdReleased ? real : { latitude: stop[0], longitude: stop[1], speed_kmh: 0, held: true };
+    }
+
     async function send() {
-        const fix = simulating() ? simulatedFix() : latest;
+        const fix = simulating() ? simulatedFix() : heldFix(latest);
         if (!fix) {
             if (!window.isSecureContext) {
                 show('error', 'Location needs a secure page', 'Browsers only share GPS on https:// or on http://127.0.0.1 / localhost. Open the site that way, or tick "Simulate GPS".');
@@ -293,7 +309,7 @@ document.addEventListener('DOMContentLoaded', function () {
             }
             return;
         }
-        if (simulating()) showOnMap(fix.latitude, fix.longitude);
+        if (simulating() || fix.held) showOnMap(fix.latitude, fix.longitude);
         if (!RUNNING) {
             show('ok', 'Location found', 'Start the trip to share it with guardians and dispatch.');
             return;
@@ -309,8 +325,9 @@ document.addEventListener('DOMContentLoaded', function () {
             const data = await response.json().catch(() => ({}));
             if (!response.ok) throw new Error(data.message || `HTTP ${response.status}`);
             const speed = data.speed_kmh !== null && data.speed_kmh !== undefined ? ` · ${data.speed_kmh} km/h` : '';
-            show('ok', simulating() ? 'Sharing simulated location' : 'Sharing live location',
-                `Last sent ${data.recorded_at}${speed}. Next update in ${PING_MS / 1000} s. Keep this page open.`);
+            show('ok', simulating() ? 'Sharing simulated location' : fix.held ? 'Bus is at the stop' : 'Sharing live location',
+                `Last sent ${data.recorded_at}${speed}. Next update in ${PING_MS / 1000} s. Keep this page open.`
+                + (fix.held ? ' The bus stays on the stop you marked until you move more than ' + HOLD_METRES + ' m.' : ''));
         } catch (error) {
             show('error', 'Location not sent', `${error.message}. Retrying in ${PING_MS / 1000} s.`);
         }
@@ -350,7 +367,8 @@ document.addEventListener('DOMContentLoaded', function () {
         latest = { latitude, longitude, speed_kmh: speed !== null ? Math.max(0, speed * 3.6) : null };
         latestAccuracy = accuracy;
         if (!simulating()) {
-            showOnMap(latitude, longitude, accuracy);
+            const shown = heldFix(latest);
+            shown.held ? showOnMap(shown.latitude, shown.longitude) : showOnMap(latitude, longitude, accuracy);
             // Send the very first fix straight away instead of waiting for the next tick.
             if (!sentFirst) send();
         }

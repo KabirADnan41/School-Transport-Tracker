@@ -149,14 +149,16 @@
                                     @unless ($tripStop->arrived_at)
                                         <form method="POST" action="{{ route('trip-stops.arrive', $tripStop) }}" class="flex items-center justify-end gap-2">
                                             @csrf
-                                            <label class="text-xs text-gray-500">
-                                                <span class="sr-only">Arrival time (optional)</span>
-                                                <input type="time" name="arrived_time" class="rounded-lg border border-gray-300 px-2 py-1 text-sm"
-                                                       title="Leave empty to use the current time">
-                                            </label>
+                                            @if ($canSetTimes)
+                                                <label class="text-xs text-gray-500">
+                                                    <span class="sr-only">Arrival time (optional)</span>
+                                                    <input type="time" name="arrived_time" class="rounded-lg border border-gray-300 px-2 py-1 text-sm"
+                                                           title="Leave empty to use the current time">
+                                                </label>
+                                            @endif
                                             <button class="rounded-lg bg-gray-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-gray-700">Mark reached</button>
                                         </form>
-                                    @else
+                                    @elseif ($canSetTimes)
                                         {{-- Correcting an arrival recalculates the expected time of every later stop. --}}
                                         <form method="POST" action="{{ route('trip-stops.arrival.update', $tripStop) }}" class="flex items-center justify-end gap-2">
                                             @csrf

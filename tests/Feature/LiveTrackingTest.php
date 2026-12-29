@@ -255,12 +255,12 @@ class LiveTrackingTest extends TestCase
         $this->trips->startTrip($this->dhanmondi);
         $this->trips->recordStopArrival($this->stop('Dhanmondi 27'), CarbonImmutable::parse('2026-11-16 07:02:00'), CarbonImmutable::parse('2026-11-16 07:02:00'));
 
-        // The driver tapped "Arrived" at 07:02 but the bus really arrived at 07:16.
+        // "Arrived" was tapped at 07:02 but the bus really arrived at 07:16: dispatch corrects it.
         $this->at('2026-11-16 07:17:00');
-        $this->actingAs($this->user('driver@example.com'))
-            ->from(route('trips.drive', $this->dhanmondi))
+        $this->actingAs($this->user('dispatcher@example.com'))
+            ->from(route('trips.show', $this->dhanmondi))
             ->patch(route('trip-stops.arrival.update', $this->stop('Dhanmondi 27')), ['arrived_time' => '07:16'])
-            ->assertRedirect(route('trips.drive', $this->dhanmondi))
+            ->assertRedirect(route('trips.show', $this->dhanmondi))
             ->assertSessionHas('status', fn ($m) => str_contains($m, '7:16 AM (16 min late)'));
 
         $this->assertSame(16, $this->stop('Dhanmondi 27')->delay_minutes);
@@ -284,7 +284,7 @@ class LiveTrackingTest extends TestCase
         $this->trips->recordStopArrival($this->stop('Dhanmondi 27'), CarbonImmutable::parse('2026-11-16 07:03:00'), CarbonImmutable::parse('2026-11-16 07:03:00'));
         $this->trips->recordStopArrival($this->stop('Lalmatia Block D'), CarbonImmutable::parse('2026-11-16 07:12:00'), CarbonImmutable::parse('2026-11-16 07:12:00'));
         $this->at('2026-11-16 07:15:00');
-        $driver = $this->user('driver@example.com');
+        $driver = $this->user('dispatcher@example.com');
 
         $cases = [
             ['Lalmatia Block D', '07:01', 'previous stop at 7:03 AM'], // before the previous stop
@@ -383,7 +383,7 @@ class LiveTrackingTest extends TestCase
     {
         $this->at('2026-11-16 07:00:00');
         $this->trips->startTrip($this->dhanmondi);
-        $driver = $this->user('driver@example.com');
+        $driver = $this->user('dispatcher@example.com'); // only dispatch chooses times
         $arrive = fn (string $stop, string $time) => $this->actingAs($driver)->post(route('trip-stops.arrive', $this->stop($stop)), ['arrived_time' => $time]);
 
         $arrive('Dhanmondi 27', '07:30')->assertSessionHasErrors(['trip' => 'The arrival time cannot be in the future.']);
@@ -401,6 +401,7 @@ class LiveTrackingTest extends TestCase
         $this->at('2026-11-16 07:00:00');
         $this->trips->startTrip($this->dhanmondi);
         $driver = $this->user('driver@example.com');
+        $dispatcher = $this->user('dispatcher@example.com'); // only dispatch changes a recorded time
         $first = $this->stop('Dhanmondi 27'); // due 07:00
 
         $this->at('2026-11-16 07:40:00');
@@ -409,12 +410,12 @@ class LiveTrackingTest extends TestCase
         $this->assertSame([Alert::SEVERITY_CRITICAL, Alert::STATUS_OPEN, 40], [$alert->severity, $alert->status, $alert->delay_minutes]);
 
         // It was really 07:20: still late, but less.
-        $this->actingAs($driver)->patch(route('trip-stops.arrival.update', $first), ['arrived_time' => '07:20']);
+        $this->actingAs($dispatcher)->patch(route('trip-stops.arrival.update', $first), ['arrived_time' => '07:20']);
         $alert->refresh();
         $this->assertSame([Alert::severityFor(20), Alert::STATUS_OPEN, 20], [$alert->severity, $alert->status, $alert->delay_minutes]);
 
         // And in fact on time: nothing is late any more.
-        $this->actingAs($driver)->patch(route('trip-stops.arrival.update', $first), ['arrived_time' => '07:01']);
+        $this->actingAs($dispatcher)->patch(route('trip-stops.arrival.update', $first), ['arrived_time' => '07:01']);
         $alert->refresh();
         $this->assertSame(Alert::STATUS_RESOLVED, $alert->status);
         $this->assertNotNull($alert->resolved_at);
@@ -539,5 +540,109 @@ class LiveTrackingTest extends TestCase
 
         $this->assertSame(2, LocationPing::count());
         $this->assertSame(0, LocationPing::where('recorded_at', '<', '2026-10-17')->count());
+    }
+
+    // Pressing "Arrived" puts the bus on that stop
+
+    public function test_pressing_arrived_puts_the_bus_on_that_stop_on_the_map(): void
+    {
+        $driver = $this->user('driver@example.com');
+        $this->at('2026-11-16 06:58:00');
+        $this->trips->startTrip($this->dhanmondi);
+
+        // The last GPS fix is somewhere else, 200 m before the stop.
+        $this->actingAs($driver)->postJson(route('trips.location.store', $this->dhanmondi), ['latitude' => 23.7580, 'longitude' => 90.3700]);
+
+        $this->at('2026-11-16 07:00:00');
+        $this->actingAs($driver)->post(route('trip-stops.arrive', $this->stop('Dhanmondi 27')))->assertSessionHasNoErrors();
+
+        $stop = $this->dhanmondi->tripStops()->orderBy('stop_order')->first()->stop;
+        $location = $this->actingAs($this->user('guardian@example.com'))->getJson(route('trips.live', $this->dhanmondi))
+            ->assertOk()->json('location');
+
+        $this->assertEqualsWithDelta((float) $stop->latitude, $location['lat'], 0.000001);
+        $this->assertEqualsWithDelta((float) $stop->longitude, $location['lng'], 0.000001);
+        $this->assertTrue($location['live']);
+        $this->assertEquals(0, $location['speed_kmh']);
+    }
+
+    public function test_an_arrival_reported_minutes_late_does_not_move_the_bus_back(): void
+    {
+        $dispatcher = $this->user('dispatcher@example.com');
+        $this->at('2026-11-16 06:58:00');
+        $this->trips->startTrip($this->dhanmondi);
+        $this->at('2026-11-16 07:10:00');
+
+        // A phone call at 07:10 says the bus passed the first stop at 07:02.
+        $this->actingAs($dispatcher)->post(route('trip-stops.arrive', $this->stop('Dhanmondi 27')), ['arrived_time' => '07:02'])
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame(0, LocationPing::count());
+    }
+
+    public function test_a_jump_between_two_fixes_is_not_shown_as_speed(): void
+    {
+        $driver = $this->user('driver@example.com');
+        $this->at('2026-11-16 06:58:00');
+        $this->trips->startTrip($this->dhanmondi);
+        $this->actingAs($driver)->post(route('trip-stops.arrive', $this->stop('Dhanmondi 27')))->assertSessionHasNoErrors();
+
+        // 10 s later a GPS fix 2 km away: 700 km/h would be nonsense.
+        $this->at('2026-11-16 06:58:10');
+        $this->actingAs($driver)->postJson(route('trips.location.store', $this->dhanmondi), ['latitude' => 23.7745, 'longitude' => 90.3655])
+            ->assertCreated()->assertJson(['speed_kmh' => null]);
+    }
+
+    // Only dispatch sets or changes arrival times
+
+    public function test_drivers_and_attendants_cannot_choose_or_change_an_arrival_time(): void
+    {
+        $this->at('2026-11-16 07:00:00');
+        $this->trips->startTrip($this->dhanmondi);
+        $first = $this->stop('Dhanmondi 27');
+        $second = $this->stop('Lalmatia Block D');
+
+        foreach (['driver@example.com', 'attendant@example.com'] as $email) {
+            $this->actingAs($this->user($email))
+                ->post(route('trip-stops.arrive', $first), ['arrived_time' => '06:59'])
+                ->assertForbidden();
+        }
+        $this->assertNull($first->fresh()->arrived_at);
+
+        // Pressing the button records the real time.
+        $this->actingAs($this->user('driver@example.com'))->post(route('trip-stops.arrive', $first))->assertSessionHasNoErrors();
+        $this->assertSame('07:00', $first->fresh()->arrived_at->format('H:i'));
+
+        $this->at('2026-11-16 07:10:00');
+        foreach (['driver@example.com', 'attendant@example.com'] as $email) {
+            $this->actingAs($this->user($email))
+                ->patch(route('trip-stops.arrival.update', $first), ['arrived_time' => '07:05'])
+                ->assertForbidden();
+        }
+        $this->assertSame('07:00', $first->fresh()->arrived_at->format('H:i'));
+
+        // Dispatch and the admin can.
+        foreach (['dispatcher@example.com' => '07:03', 'admin@example.com' => '07:04'] as $email => $time) {
+            $this->actingAs($this->user($email))
+                ->patch(route('trip-stops.arrival.update', $first), ['arrived_time' => $time])
+                ->assertSessionHasNoErrors();
+            $this->assertSame($time, $first->fresh()->arrived_at->format('H:i'));
+        }
+        $this->actingAs($this->user('dispatcher@example.com'))
+            ->post(route('trip-stops.arrive', $second), ['arrived_time' => '07:08'])->assertSessionHasNoErrors();
+    }
+
+    public function test_only_dispatch_sees_the_time_fields(): void
+    {
+        $this->at('2026-11-16 07:00:00');
+        $this->trips->startTrip($this->dhanmondi);
+        $this->trips->recordStopArrival($this->stop('Dhanmondi 27'), CarbonImmutable::parse('2026-11-16 07:00:00'), CarbonImmutable::parse('2026-11-16 07:00:00'));
+
+        $this->actingAs($this->user('driver@example.com'))->get(route('trips.drive', $this->dhanmondi))
+            ->assertOk()->assertDontSee('name="arrived_time"', false)->assertSee('Ask dispatch to change it');
+        $this->actingAs($this->user('driver@example.com'))->get(route('trips.show', $this->dhanmondi))
+            ->assertOk()->assertDontSee('name="arrived_time"', false);
+        $this->actingAs($this->user('dispatcher@example.com'))->get(route('trips.show', $this->dhanmondi))
+            ->assertOk()->assertSee('name="arrived_time"', false);
     }
 }

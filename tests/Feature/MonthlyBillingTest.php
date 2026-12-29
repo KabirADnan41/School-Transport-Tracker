@@ -116,8 +116,8 @@ class MonthlyBillingTest extends TestCase
 
     public function test_overdue_invoices_within_the_grace_period_do_not_suspend(): void
     {
-        // October fees were due 10 Oct; on 20 Oct they are 10 days late.
-        $result = $this->billing->enforceOverdueSuspensions($this->provider->id, CarbonImmutable::parse('2026-10-20'));
+        // October fees were due 10 Oct; on 16 Oct they are 6 days late, one day short of the 7-day deadline.
+        $result = $this->billing->enforceOverdueSuspensions($this->provider->id, CarbonImmutable::parse('2026-10-16'));
 
         $this->assertSame(Invoice::STATUS_OVERDUE, $this->invoice('Nabil Islam', '2026-10')->status);
         $this->assertSame([], $result['suspended']);
@@ -239,11 +239,11 @@ class MonthlyBillingTest extends TestCase
 
         $at('2026-10-10');
         $this->assertSame(3, $this->billing->sendDueReminders($this->provider->id));      // due today
-        $at('2026-10-17');
-        $this->assertSame(3, $this->billing->sendDueReminders($this->provider->id));      // a week late
-        $this->assertTrue($reminders($islam)->contains(fn ($b) => str_contains($b, '7 days overdue')));
+        $at('2026-10-13');
+        $this->assertSame(3, $this->billing->sendDueReminders($this->provider->id));      // 3 days late
+        $this->assertTrue($reminders($islam)->contains(fn ($b) => str_contains($b, '3 days overdue')));
 
-        $at('2026-10-24');                                                                   // 14 days late: the day before suspension
+        $at('2026-10-16');                                                                   // 6 days late: the day before suspension
         $this->assertSame(3, $this->billing->sendDueReminders($this->provider->id));
         $this->assertTrue($reminders($islam)->contains(fn ($b) => str_contains($b, 'suspended tomorrow')));
 
@@ -251,7 +251,7 @@ class MonthlyBillingTest extends TestCase
 
     public function test_reminders_skip_paid_and_suspended_children(): void
     {
-        Carbon::setTestNow(Carbon::parse('2026-10-17 08:00:00'));
+        Carbon::setTestNow(Carbon::parse('2026-10-13 08:00:00'));
         CarbonImmutable::setTestNow(Carbon::now());
 
         $this->billing->recordPayment($this->invoice('Nabil Islam', '2026-10'), ['amount' => 4000, 'method' => 'cash']);
@@ -262,7 +262,7 @@ class MonthlyBillingTest extends TestCase
 
     public function test_the_reminder_command_runs_for_every_provider(): void
     {
-        Carbon::setTestNow(Carbon::parse('2026-10-17 08:00:00'));
+        Carbon::setTestNow(Carbon::parse('2026-10-13 08:00:00'));
         CarbonImmutable::setTestNow(Carbon::now());
 
         $this->artisan('billing:send-reminders')->expectsOutputToContain('3 reminder(s) sent.')->assertSuccessful();

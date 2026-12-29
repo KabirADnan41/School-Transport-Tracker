@@ -23,6 +23,9 @@ use Illuminate\Validation\ValidationException;
 
 class TripService
 {
+    /** An arrival marked within this many seconds of now is a live one: the bus is at the stop. */
+    private const LIVE_ARRIVAL_SECONDS = 120;
+
     private const SEVERITY_ORDER = [
         Alert::SEVERITY_MINOR => 1,
         Alert::SEVERITY_MAJOR => 2,
@@ -319,7 +322,33 @@ class TripService
             'delay_minutes' => $scheduled ? (int) $scheduled->diffInMinutes($at, false) : null,
         ]);
 
+        $this->placeBusAtStop($tripStop, $at, $now);
+
         return $this->checkAndRaiseDelayAlert($tripStop, $at);
+    }
+
+    /**
+     * Pressing "Arrived" puts the bus on that stop on every map straight away, rather than wherever
+     * the last GPS fix happened to be. Skipped for an arrival reported late (a phone call about
+     * a stop passed minutes ago): the bus has moved on since.
+     */
+    private function placeBusAtStop(TripStop $tripStop, CarbonImmutable $at, CarbonImmutable $now): void
+    {
+        $trip = $tripStop->trip;
+        $stop = $tripStop->stop;
+
+        if ($trip->driver_id === null || $stop?->latitude === null || $stop?->longitude === null
+            || $at->diffInSeconds($now, true) > self::LIVE_ARRIVAL_SECONDS) {
+            return;
+        }
+
+        $trip->locationPings()->create([
+            'driver_id' => $trip->driver_id,
+            'latitude' => $stop->latitude,
+            'longitude' => $stop->longitude,
+            'speed_kmh' => 0,
+            'recorded_at' => $now,
+        ]);
     }
 
     /**
