@@ -78,6 +78,7 @@ class TripController extends Controller
             'roster' => $roster,
             'suspendedStudents' => $suspendedStudents,
             'canOperate' => $trip->canBeOperatedBy($user),
+            'canSetTimes' => $user->hasRole(User::ROLE_ADMIN, User::ROLE_DISPATCHER),
             // Null unless dispatch has to replace a missing attendant.
             'replacements' => $user->hasRole(User::ROLE_DISPATCHER)
                 && in_array($trip->status, [Trip::STATUS_SCHEDULED, Trip::STATUS_IN_PROGRESS], true)

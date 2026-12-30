@@ -115,17 +115,7 @@
                             </span>
                         </div>
                         @if ($s->arrived_at && $running)
-                            <details class="mt-1 text-xs">
-                                <summary class="cursor-pointer text-gray-500 hover:text-gray-800">Wrong time? Change it</summary>
-                                <form method="POST" action="{{ route('trip-stops.arrival.update', $s) }}" class="mt-2 flex items-center gap-2">
-                                    @csrf
-                                    @method('PATCH')
-                                    <label class="sr-only" for="arrived-{{ $s->id }}">Arrival time at {{ $s->stop->name }}</label>
-                                    <input id="arrived-{{ $s->id }}" type="time" name="arrived_time" value="{{ $s->arrived_at->format('H:i') }}" required
-                                           class="rounded-lg border border-gray-300 px-2 py-1 text-sm">
-                                    <button class="rounded-lg bg-gray-900 px-3 py-1.5 font-semibold text-white hover:bg-gray-700">Save</button>
-                                </form>
-                            </details>
+                            <p class="mt-1 text-xs text-gray-500">Wrong time? Ask dispatch to change it.</p>
                         @endif
                     </li>
                 @endforeach

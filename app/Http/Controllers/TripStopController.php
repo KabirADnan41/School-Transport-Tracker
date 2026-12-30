@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\TripStop;
+use App\Models\User;
 use App\Services\TripService;
 use Carbon\CarbonImmutable;
 use DomainException;
@@ -13,13 +14,21 @@ class TripStopController extends Controller
 {
     public function __construct(private TripService $trips) {}
 
+    /** Only the office sets or corrects arrival times: they feed delay alerts and guardians' expected times. */
+    private function mayChooseTimes(Request $request): bool
+    {
+        return $request->user()->hasRole(User::ROLE_ADMIN, User::ROLE_DISPATCHER);
+    }
+
     public function markArrived(Request $request, TripStop $tripStop): RedirectResponse
     {
         $trip = $tripStop->trip;
         abort_unless($trip->canBeOperatedBy($request->user()), 403);
 
-        // An optional time lets dispatch record an arrival reported by phone.
+        // An optional time lets dispatch record an arrival reported by phone. Drivers and attendants
+        // always get the real time: they cannot choose or change it.
         $data = $request->validate(['arrived_time' => ['nullable', 'date_format:H:i']]);
+        abort_if(isset($data['arrived_time']) && ! $this->mayChooseTimes($request), 403, 'Only dispatch can set an arrival time.');
         $arrivedAt = isset($data['arrived_time'])
             ? CarbonImmutable::parse($trip->trip_date->toDateString().' '.$data['arrived_time'])
             : CarbonImmutable::now();
@@ -46,7 +55,7 @@ class TripStopController extends Controller
     public function updateArrival(Request $request, TripStop $tripStop): RedirectResponse
     {
         $trip = $tripStop->trip;
-        abort_unless($trip->canBeOperatedBy($request->user()), 403);
+        abort_unless($trip->canBeOperatedBy($request->user()) && $this->mayChooseTimes($request), 403);
 
         $data = $request->validate(['arrived_time' => ['required', 'date_format:H:i']]);
         $arrivedAt = CarbonImmutable::parse($trip->trip_date->toDateString().' '.$data['arrived_time']);

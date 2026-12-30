@@ -314,14 +314,14 @@ class TripSchedulingTest extends TestCase
     {
         $trip = $this->startedMorningTrip('07:00');
         $tripStop = $trip->tripStops[0];
-        Carbon::setTestNow(Carbon::parse('2026-11-16 07:31:00')); // the bus reached the stop at 07:30
+        Carbon::setTestNow(Carbon::parse('2026-11-16 07:30:00')); // the bus reaches the stop at 07:30
 
         $this->actingAs($this->user('driver2@example.com'))
-            ->post(route('trip-stops.arrive', $tripStop), ['arrived_time' => '07:30'])
+            ->post(route('trip-stops.arrive', $tripStop))
             ->assertForbidden();
 
         $this->actingAs($this->user('driver@example.com'))
-            ->post(route('trip-stops.arrive', $tripStop), ['arrived_time' => '07:30'])
+            ->post(route('trip-stops.arrive', $tripStop))
             ->assertSessionHas('status', fn ($message) => str_contains($message, '30 min late'));
 
         $this->assertSame(30, $tripStop->fresh()->delay_minutes);
