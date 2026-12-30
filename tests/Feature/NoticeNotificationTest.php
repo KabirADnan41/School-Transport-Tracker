@@ -98,7 +98,7 @@ class NoticeNotificationTest extends TestCase
         );
     }
 
-    public function test_families_of_inactive_students_are_not_sent_notices_but_suspended_ones_are(): void
+    public function test_families_of_inactive_or_suspended_students_are_not_sent_notices(): void
     {
         $this->northParent->guardian->students()->update(['status' => Student::STATUS_INACTIVE]);
         $this->southParent->guardian->students()->update(['status' => Student::STATUS_SUSPENDED]);
@@ -106,7 +106,11 @@ class NoticeNotificationTest extends TestCase
         $this->actingAs($this->adminA)
             ->post(route('notices.store'), ['submission_token' => (string) Str::uuid(), 'route_id' => 'all', 'title' => 'T', 'body' => 'B']);
 
-        $this->assertSame([$this->southParent->id], Notification::pluck('user_id')->all());
+        $this->assertSame(1, Notice::count());
+        $this->assertSame([], Notification::pluck('user_id')->all());
+
+        // Until the dues are paid, a suspended child's family does not see route notices either.
+        $this->actingAs($this->southParent)->get(route('notices.index'))->assertOk()->assertDontSee('>T<', false);
     }
 
     public function test_a_blank_missing_foreign_or_malformed_route_never_publishes(): void

@@ -18,9 +18,10 @@ class NotificationService
 
     /**
      * @param  iterable<User|null>  $users
+     * @param  int|null  $studentId  the child it is about, so billing notices can be removed once it is paid
      * @return int number of users notified
      */
-    public function send(iterable $users, string $type, string $title, string $body): int
+    public function send(iterable $users, string $type, string $title, string $body, ?int $studentId = null): int
     {
         $recipients = collect($users)->filter()->unique('id');
         // Titles carry student and route names; MySQL rejects more than 255 characters (252 + "...").
@@ -32,6 +33,7 @@ class NotificationService
                 'type' => $type,
                 'title' => $title,
                 'body' => $body,
+                'student_id' => $studentId,
             ]);
         }
 

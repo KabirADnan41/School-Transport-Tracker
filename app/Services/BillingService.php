@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Invoice;
+use App\Models\Notification;
 use App\Models\Payment;
 use App\Models\Student;
 use App\Models\User;
@@ -91,7 +92,7 @@ class BillingService
             ]);
 
             $this->notifier->send($this->notifier->guardianUsersOf([$student]), 'invoice', "Transport fee for {$start->format('F Y')}",
-                "An invoice of BDT {$invoice->amount} for {$student->name} is due on {$dueDate->format('j M Y')}.");
+                "An invoice of BDT {$invoice->amount} for {$student->name} is due on {$dueDate->format('j M Y')}.", $student->id);
 
             $result['created'][] = $invoice;
         }
@@ -152,6 +153,8 @@ class BillingService
                 $this->notifyGuardians($student, 'service_restored', 'Transport service restored',
                     "Thank you for your payment. Transport service for {$student->name} has been restored.");
             }
+
+            $this->clearPaidNotices($student);
 
             return $payment;
         });
@@ -242,6 +245,7 @@ class BillingService
                     $student->liftSuspension();
                     $this->notifyGuardians($student, 'service_restored', 'Transport service restored',
                         "Transport service for {$student->name} has been restored.");
+                    $this->clearPaidNotices($student);
                     $result['restored'][] = $student->name;
                 }
             });
@@ -277,7 +281,7 @@ class BillingService
 
     /**
      * Remind guardians about invoices that are still unpaid. Each invoice moves
-     * through stages: a few days before the due date, on it, a week after, and a
+     * through stages: a few days before the due date, on it, a few days after, and a
      * final warning the day before service would be suspended. A reminder is
      * sent once per stage, the first time the daily job sees the invoice at or
      * past it, so a day the job missed is made up the next day instead of being
@@ -333,11 +337,29 @@ class BillingService
                     "{$amount} for {$name} is {$late} ".str('day')->plural($late)." overdue. Service is suspended once it is {$graceDays} days overdue."],
             };
 
-            $sent += $this->notifier->send($recipients, 'payment_reminder', $title, $body);
+            $sent += $this->notifier->send($recipients, 'payment_reminder', $title, $body, $invoice->student_id);
             $invoice->update(['reminded_stage' => $stage]);
         }
 
         return $sent;
+    }
+
+    /**
+     * Take the old billing notices off a guardian's list once they are settled: the suspension
+     * notice when service is back, and the invoice and reminder notices when nothing is owed.
+     * The "service restored" and receipt notices stay as confirmation.
+     */
+    private function clearPaidNotices(Student $student): void
+    {
+        $student->refresh();
+
+        if (! $student->isSuspended()) {
+            Notification::query()->where('student_id', $student->id)->where('type', 'service_suspended')->delete();
+        }
+
+        if (! $student->invoices()->outstanding()->exists()) {
+            Notification::query()->where('student_id', $student->id)->whereIn('type', ['payment_reminder', 'invoice'])->delete();
+        }
     }
 
     private function hasSuspendableDebt(Student $student): bool
@@ -352,6 +374,6 @@ class BillingService
 
     private function notifyGuardians(Student $student, string $type, string $title, string $body): void
     {
-        $this->notifier->send($this->notifier->guardianUsersOf([$student]), $type, $title, $body);
+        $this->notifier->send($this->notifier->guardianUsersOf([$student]), $type, $title, $body, $student->id);
     }
 }

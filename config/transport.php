@@ -125,12 +125,12 @@ return [
     |--------------------------------------------------------------------------
     |
     | Guardians of students with these statuses are sent a route's notices and
-    | can read them. Suspended (unpaid) families are kept informed.
+    | can read them. A suspended child gets nothing until the dues are paid.
     |
     */
 
     'notices' => [
-        'student_statuses' => ['active', 'suspended'],
+        'student_statuses' => ['active'],
     ],
 
     /*
@@ -146,8 +146,8 @@ return [
         // An invoice for a month whose due day has already passed (billing last month late) is due this many days from today.
         'catch_up_days' => (int) env('BILLING_CATCH_UP_DAYS', 7),
 
-        // Service is suspended once an invoice is this many days past due.
-        'suspend_after_days' => (int) env('BILLING_SUSPEND_AFTER_DAYS', 15),
+        // The deadline: service is suspended once an invoice is this many days past its due date.
+        'suspend_after_days' => (int) env('BILLING_SUSPEND_AFTER_DAYS', 7),
 
         'payment_methods' => ['cash', 'bkash', 'nagad', 'bank', 'card'],
 
@@ -167,7 +167,7 @@ return [
 
         // Reminders go out when an unpaid invoice is this many days late (negative = before the
         // due date). A final warning for the day before suspension is always added.
-        'reminder_days' => [-3, 0, 7],
+        'reminder_days' => [-3, 0, 3],
     ],
 
     // Text messages through TextBee. SMS_DRIVER=log (default) only writes them to the log.
