@@ -106,6 +106,7 @@ class TransportDemoSeeder extends Seeder
 
         $tanvir = $guardian('guardian@example.com');
         $farhana = $guardian('guardian2@example.com');
+        $nasrin = $guardian('guardian3@example.com');
 
         // [name, grade, route, stop, guardian]
         $students = [
@@ -114,7 +115,7 @@ class TransportDemoSeeder extends Seeder
             ['Rumana Islam', '7', 'Dhanmondi Line', 'Shyamoli Square', $farhana],
             ['Nabil Islam', '4', 'Gulshan Line', 'Banani Road 11', $farhana],
             ['Ishraq Chowdhury', '6', 'Gulshan Line', 'Gulshan 1 Circle', $farhana],
-            ['Maliha Karim', '3', 'Uttara Express', 'Uttara Sector 7', $tanvir],
+            ['Maliha Karim', '3', 'Uttara Express', 'Uttara Sector 7', $nasrin],
         ];
 
         foreach ($students as [$name, $grade, $routeName, $stopName, $parent]) {
@@ -130,7 +131,7 @@ class TransportDemoSeeder extends Seeder
             $student->guardians()->syncWithoutDetaching([$parent->id]);
         }
 
-        // Last month's fees: the Ahmed family paid, the Islam family did not (partly paid one).
+        // Last month's fees: the Ahmed and Karim families paid, the Islam family did not (a partly paid one).
         $lastMonth = now()->subMonthNoOverflow()->format('Y-m');
         $billing->generateMonthlyInvoices($provider->id, $lastMonth, keepPastDueDate: true);
         $admin = $user('admin@example.com');
@@ -140,8 +141,8 @@ class TransportDemoSeeder extends Seeder
             ->whereDoesntHave('payments')
             ->with('student')
             ->get()
-            ->each(function (Invoice $invoice) use ($billing, $admin, $tanvir) {
-                if ($invoice->guardian_id === $tanvir->id) {
+            ->each(function (Invoice $invoice) use ($billing, $admin, $tanvir, $nasrin) {
+                if (in_array($invoice->guardian_id, [$tanvir->id, $nasrin->id], true)) {
                     $billing->recordPayment($invoice, ['amount' => $invoice->amount, 'method' => 'bkash', 'transaction_id' => 'BK'.random_int(100000, 999999)], $admin);
                 } elseif ($invoice->student->name === 'Rumana Islam') {
                     $billing->recordPayment($invoice, ['amount' => 1500, 'method' => 'cash'], $admin);

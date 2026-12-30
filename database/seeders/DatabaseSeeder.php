@@ -42,6 +42,8 @@ class DatabaseSeeder extends Seeder
             ['Rokeya Begum (Attendant)', 'attendant3@example.com', '01700000010', User::ROLE_ATTENDANT],
             ['Salma Khatun (Attendant)', 'attendant4@example.com', '01700000011', User::ROLE_ATTENDANT],
             ['Monir Hossain (Driver)', 'driver4@example.com', '01700000012', User::ROLE_DRIVER],
+            // A third family: the Uttara Express rider has a guardian of her own.
+            ['Nasrin Karim (Guardian)', 'guardian3@example.com', '01700000013', User::ROLE_GUARDIAN],
         ];
 
         foreach ($accounts as [$name, $email, $phone, $role]) {
