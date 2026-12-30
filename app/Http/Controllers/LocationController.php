@@ -118,7 +118,10 @@ class LocationController extends Controller
 
         $km = $this->distanceKm($previous->latitude, $previous->longitude, $lat, $lng);
 
-        return min(200, round($km / ($seconds / 3600), 2));
+        $speed = round($km / ($seconds / 3600), 2);
+
+        // No bus drives 120 km/h between two fixes: that is a jump (a stop arrival, a bad GPS fix), not speed.
+        return $speed > 120 ? null : $speed;
     }
 
     private function distanceKm(float $lat1, float $lng1, float $lat2, float $lng2): float

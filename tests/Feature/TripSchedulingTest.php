@@ -289,7 +289,8 @@ class TripSchedulingTest extends TestCase
         $alert = Alert::where('trip_stop_id', $trip->tripStops[1]->id)->sole();
         $this->assertSame(Alert::TYPE_DELAY, $alert->type);
         $this->assertStringContainsString('has not reached Lalmatia Block D', $alert->message);
-        $this->assertContains('no_gps', array_column($alert->causes, 'code'));
+        // Marking the first stop put the bus on the map there, and nothing has been heard since.
+        $this->assertContains('gps_gap', array_column($alert->causes, 'code'));
     }
 
     public function test_dispatcher_can_generate_trips_and_review_alerts_in_the_browser(): void

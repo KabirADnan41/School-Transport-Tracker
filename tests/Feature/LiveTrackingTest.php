@@ -542,6 +542,57 @@ class LiveTrackingTest extends TestCase
         $this->assertSame(0, LocationPing::where('recorded_at', '<', '2026-10-17')->count());
     }
 
+    // Pressing "Arrived" puts the bus on that stop
+
+    public function test_pressing_arrived_puts_the_bus_on_that_stop_on_the_map(): void
+    {
+        $driver = $this->user('driver@example.com');
+        $this->at('2026-11-16 06:58:00');
+        $this->trips->startTrip($this->dhanmondi);
+
+        // The last GPS fix is somewhere else, 200 m before the stop.
+        $this->actingAs($driver)->postJson(route('trips.location.store', $this->dhanmondi), ['latitude' => 23.7580, 'longitude' => 90.3700]);
+
+        $this->at('2026-11-16 07:00:00');
+        $this->actingAs($driver)->post(route('trip-stops.arrive', $this->stop('Dhanmondi 27')))->assertSessionHasNoErrors();
+
+        $stop = $this->dhanmondi->tripStops()->orderBy('stop_order')->first()->stop;
+        $location = $this->actingAs($this->user('guardian@example.com'))->getJson(route('trips.live', $this->dhanmondi))
+            ->assertOk()->json('location');
+
+        $this->assertEqualsWithDelta((float) $stop->latitude, $location['lat'], 0.000001);
+        $this->assertEqualsWithDelta((float) $stop->longitude, $location['lng'], 0.000001);
+        $this->assertTrue($location['live']);
+        $this->assertEquals(0, $location['speed_kmh']);
+    }
+
+    public function test_an_arrival_reported_minutes_late_does_not_move_the_bus_back(): void
+    {
+        $dispatcher = $this->user('dispatcher@example.com');
+        $this->at('2026-11-16 06:58:00');
+        $this->trips->startTrip($this->dhanmondi);
+        $this->at('2026-11-16 07:10:00');
+
+        // A phone call at 07:10 says the bus passed the first stop at 07:02.
+        $this->actingAs($dispatcher)->post(route('trip-stops.arrive', $this->stop('Dhanmondi 27')), ['arrived_time' => '07:02'])
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame(0, LocationPing::count());
+    }
+
+    public function test_a_jump_between_two_fixes_is_not_shown_as_speed(): void
+    {
+        $driver = $this->user('driver@example.com');
+        $this->at('2026-11-16 06:58:00');
+        $this->trips->startTrip($this->dhanmondi);
+        $this->actingAs($driver)->post(route('trip-stops.arrive', $this->stop('Dhanmondi 27')))->assertSessionHasNoErrors();
+
+        // 10 s later a GPS fix 2 km away: 700 km/h would be nonsense.
+        $this->at('2026-11-16 06:58:10');
+        $this->actingAs($driver)->postJson(route('trips.location.store', $this->dhanmondi), ['latitude' => 23.7745, 'longitude' => 90.3655])
+            ->assertCreated()->assertJson(['speed_kmh' => null]);
+    }
+
     // Only dispatch sets or changes arrival times
 
     public function test_drivers_and_attendants_cannot_choose_or_change_an_arrival_time(): void
