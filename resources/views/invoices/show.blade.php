@@ -130,8 +130,9 @@
                 const names = { bkash: 'bKash', nagad: 'Nagad' };
                 function sync() {
                     const method = form.querySelector('input[name=method]:checked').value;
-                    form.querySelector('[data-pay-section=wallet]').hidden = method === 'card';
-                    form.querySelector('[data-pay-section=card]').hidden = method !== 'card';
+                    // The "hidden" class, not the attribute: the sections are grids, and display:grid beats the attribute.
+                    form.querySelector('[data-pay-section=wallet]').classList.toggle('hidden', method === 'card');
+                    form.querySelector('[data-pay-section=card]').classList.toggle('hidden', method !== 'card');
                     form.querySelector('[data-wallet-name]').textContent = names[method] || '';
                 }
                 form.addEventListener('change', sync);
